@@ -1,0 +1,30 @@
+{
+  "name": "bb-plugin-subscriptions",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Settings page for Claude and Codex subscriptions in Account Pooler.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/frenme/bb-plugins.git",
+    "directory": "subscriptions"
+  },
+  "engines": {
+    "bb": ">=0.50.1",
+    "bbPluginSdk": ">=0.6.177"
+  },
+  "bb": {
+    "name": "Subscriptions",
+    "description": "Add, remove, and manage Claude and Codex subscriptions.",
+    "branding": {
+      "icon": "Users"
+    },
+    "server": "./server.ts",
+    "app": "./app.tsx"
+  },
+  "scripts": {
+    "build": "bb plugin build"
+  },
+  "dependencies": {
+    "zod": "^4.1.12"
+  }
+}
