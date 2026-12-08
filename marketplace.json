@@ -9,6 +9,11 @@
       "id": "accounts",
       "displayName": "Accounts",
       "description": "Sign in to more than one Claude or Codex subscription."
+    },
+    {
+      "id": "editing",
+      "displayName": "Editing",
+      "description": "Shortcuts for the file preview."
     }
   ],
   "plugins": [
@@ -32,6 +37,27 @@
         }
       },
       "overview": "A Settings page for the Claude and Codex subscriptions Account Pooler keeps.\n\nAdd another sign-in, an Anthropic API key, or remove a subscription. Enable or disable one, and set the order they are used in. The page calls Account Pooler, so the sign-in on this machine stays as it is."
+    },
+    {
+      "id": "add-to-chat",
+      "displayName": "Add to chat",
+      "description": "Press Command-L to add the selected file text to the chat.",
+      "icon": "MessageSquarePlus",
+      "tags": ["editor", "chat", "shortcut"],
+      "author": {
+        "name": "Egor",
+        "github": "frenme",
+        "url": "https://github.com/frenme"
+      },
+      "category": "editing",
+      "source": {
+        "git": {
+          "url": "https://github.com/frenme/bb-plugins.git",
+          "ref": "main",
+          "subdir": "add-to-chat"
+        }
+      },
+      "overview": "Select text in a file open on the right, then press Command-L. That is the same action as the Add to chat button."
     }
   ]
 }

@@ -1,0 +1,24 @@
+{
+  "name": "bb-plugin-add-to-chat",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Command-L adds the selected file text to the chat.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/frenme/bb-plugins.git",
+    "directory": "add-to-chat"
+  },
+  "engines": {
+    "bb": ">=0.51.0",
+    "bbPluginSdk": ">=0.6.177"
+  },
+  "bb": {
+    "name": "Add to chat",
+    "description": "Press Command-L to add the selected file text to the chat.",
+    "branding": {
+      "icon": "MessageSquarePlus"
+    },
+    "server": "./server.ts",
+    "app": "./app.tsx"
+  }
+}
