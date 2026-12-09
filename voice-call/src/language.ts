@@ -45,16 +45,26 @@ function listVoices(): Promise<Map<string, string[]>> {
   return installed;
 }
 
-// Voice for a language: the user's override, else an installed voice, else the default.
+// Fun voices that are not meant for reading replies.
+const NOVELTY = new Set([
+  "Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos", "Deranged", "Fred", "Good News",
+  "Hysterical", "Jester", "Junior", "Kathy", "Organ", "Ralph", "Superstar", "Trinoids", "Whisper", "Wobble", "Zarvox",
+]);
+
+// The English voice used when nothing better fits: Samantha, else any plain installed English voice.
+async function englishVoice(): Promise<string> {
+  const voices = await listVoices();
+  const names = ["en", "en-gb"].flatMap((key) => voices.get(key) ?? []).filter((name) => !NOVELTY.has(name));
+  return names.includes("Samantha") ? "Samantha" : (names[0] ?? "");
+}
+
+// Voice for a language: the user's override, else an installed voice, else English.
 export async function voiceFor(
   language: string | null,
   overrides: Record<string, string>,
   fallback: string,
 ): Promise<string> {
-  if (language === null) return fallback;
-  const override = overrides[language];
-  if (override) return override;
-  // English picks are left to the system default: its other voices are novelty ones.
-  if (language === "en") return fallback;
-  return (await listVoices()).get(language)?.[0] ?? fallback;
+  const english = fallback || (await englishVoice());
+  if (language === null || language === "en") return overrides.en || english;
+  return overrides[language] || (await listVoices()).get(language)?.[0] || english;
 }
