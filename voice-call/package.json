@@ -1,0 +1,33 @@
+{
+  "name": "bb-plugin-voice-call",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Talk to a thread's agent by voice. Speech is recognized and spoken on this Mac.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/frenme/bb-plugins.git",
+    "directory": "voice-call"
+  },
+  "engines": {
+    "bb": ">=0.51.0",
+    "bbPluginSdk": ">=0.6.177"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "bb": {
+    "name": "Voice call",
+    "description": "Talk to a thread's agent by voice. Speech is recognized and spoken on this Mac.",
+    "branding": {
+      "icon": "Phone"
+    },
+    "server": "./server.ts",
+    "app": "./app.tsx"
+  },
+  "devDependencies": {
+    "@get-bb/plugin-sdk": "0.6.216",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "typescript": "^7.0.2"
+  }
+}

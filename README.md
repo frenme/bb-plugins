@@ -8,6 +8,7 @@ bb plugin enable account-pool
 bb plugin install subscriptions@frenme
 bb plugin install add-to-chat@frenme
 bb plugin install fork@frenme
+bb plugin install voice-call@frenme
 ```
 
 Subscriptions is a Settings page. It adds, removes, and manages the Claude and Codex subscriptions stored by Account Pooler.
@@ -15,3 +16,5 @@ Subscriptions is a Settings page. It adds, removes, and manages the Claude and C
 Add to chat binds Command-L to the Add to chat button on a selection in a file open on the right.
 
 Fork adds a Fork button on assistant replies, and a Fork action in the thread menu that forks from the last reply.
+
+Voice call adds a Call button to the thread header. It recognizes your speech with Parakeet and reads replies with a macOS voice, all on this Mac.

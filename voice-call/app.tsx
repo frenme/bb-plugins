@@ -1,0 +1,132 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { definePluginApp, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
+import type { rpcContract } from "./server";
+import { Call, type CallMode, type CallState } from "./src/call";
+
+const HOLD_KEY = "AltRight";
+const MODE_KEY = "voice-call:mode";
+
+let activeThreadId: string | null = null;
+const listeners = new Set<() => void>();
+const setActiveThread = (threadId: string | null) => {
+  activeThreadId = threadId;
+  listeners.forEach((listener) => listener());
+};
+const useActiveThread = () =>
+  useSyncExternalStore(
+    (listener) => (listeners.add(listener), () => listeners.delete(listener)),
+    () => activeThreadId,
+  );
+
+function savedMode(): CallMode {
+  try {
+    return localStorage.getItem(MODE_KEY) === "hold" ? "hold" : "auto";
+  } catch {
+    return "auto";
+  }
+}
+
+const LABEL: Record<CallState, string> = {
+  listening: "Listening",
+  hearing: "Hearing you",
+  thinking: "Thinking",
+  speaking: "Speaking",
+};
+
+function CallBar({ threadId }: { threadId: string }) {
+  const rpc = useRpc<typeof rpcContract>();
+  const rpcRef = useRef(rpc);
+  rpcRef.current = rpc;
+  const [mode, setMode] = useState<CallMode>(savedMode);
+  const [state, setState] = useState<CallState>("listening");
+  const [error, setError] = useState<string | null>(null);
+  const call = useRef<Call | null>(null);
+
+  useRealtime("reply", (payload) => {
+    const reply = payload as { threadId?: string; text?: string };
+    if (reply.threadId === threadId && reply.text) void call.current?.say(reply.text);
+  });
+
+  useEffect(() => {
+    const next = new Call({
+      mode,
+      holdKey: HOLD_KEY,
+      transcribe: async (pcm) => (await rpcRef.current.call("transcribe", { pcm })).text,
+      send: async (text) => void (await rpcRef.current.call("send", { threadId, text })),
+      speak: async (text) => (await rpcRef.current.call("speak", { text })).wav,
+      onState: setState,
+      onError: setError,
+    });
+    call.current = next;
+    setError(null);
+    next.start().catch((cause: unknown) => {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    });
+    return () => {
+      next.stop();
+      call.current = null;
+    };
+  }, [threadId, mode]);
+
+  const switchMode = () => {
+    const next: CallMode = mode === "auto" ? "hold" : "auto";
+    try {
+      localStorage.setItem(MODE_KEY, next);
+    } catch {
+      // The choice only lasts until reload.
+    }
+    setMode(next);
+  };
+
+  return (
+    <div
+      role="status"
+      style={{
+        position: "fixed",
+        right: 16,
+        bottom: 16,
+        zIndex: 50,
+        display: "flex",
+        gap: 8,
+        alignItems: "center",
+        padding: "8px 12px",
+        borderRadius: 12,
+        border: "1px solid var(--border, #8884)",
+        background: "var(--background, #fff)",
+        color: "var(--foreground, #000)",
+        boxShadow: "0 4px 16px #0003",
+        font: "13px system-ui",
+      }}
+    >
+      <span>{error ?? (mode === "hold" && state === "listening" ? "Hold Right Option" : LABEL[state])}</span>
+      <button type="button" onClick={switchMode}>
+        {mode === "auto" ? "Auto" : "Hold key"}
+      </button>
+      <button type="button" onClick={() => setActiveThread(null)}>
+        End
+      </button>
+    </div>
+  );
+}
+
+function CallOverlay() {
+  const threadId = useActiveThread();
+  return threadId === null ? null : <CallBar key={threadId} threadId={threadId} />;
+}
+
+export default definePluginApp((app) => {
+  app.slots.experimental_appOverlay({ id: "call-bar", component: CallOverlay });
+  app.slots.experimental_threadAction({
+    id: "call",
+    title: "Voice call",
+    icon: "Phone",
+    group: "voice-call",
+    placement: "header",
+    useData: useActiveThread,
+    item: ({ thread, data: active }) => ({
+      label: active === thread.id ? "End call" : "Call",
+      icon: "Phone",
+      run: () => setActiveThread(active === thread.id ? null : thread.id),
+    }),
+  });
+});

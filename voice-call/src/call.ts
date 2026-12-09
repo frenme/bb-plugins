@@ -1,0 +1,255 @@
+export type CallState = "listening" | "hearing" | "thinking" | "speaking";
+export type CallMode = "auto" | "hold";
+
+export type CallDeps = {
+  mode: CallMode;
+  holdKey: string;
+  transcribe(pcmBase64: string): Promise<string>;
+  send(text: string): Promise<void>;
+  speak(text: string): Promise<string>;
+  onState(state: CallState): void;
+  onError(message: string): void;
+};
+
+const SAMPLE_RATE = 16_000;
+const FRAME = 320; // 20 ms
+const PRE_ROLL_FRAMES = 15;
+const START_FRAMES = 5;
+const BARGE_IN_FRAMES = 12;
+const END_SILENCE_FRAMES = 35;
+const MIN_SPEECH_FRAMES = 12;
+const MIN_THRESHOLD = 0.015;
+const NOISE_MARGIN = 3;
+const UNFINISHED_WAIT_MS = 2000;
+const UNFINISHED = /(?:[,\-—…]|\b(?:and|but|or|so|because|if|then|и|но|а|или|что|чтобы|потому что|если|тогда))\s*$/i;
+
+const WORKLET = `class Tap extends AudioWorkletProcessor {
+  process(inputs) {
+    const channel = inputs[0]?.[0];
+    if (channel) this.port.postMessage(channel.slice());
+    return true;
+  }
+}
+registerProcessor("voice-call-tap", Tap);`;
+
+const rms = (frame: Float32Array): number => {
+  let sum = 0;
+  for (const sample of frame) sum += sample * sample;
+  return Math.sqrt(sum / frame.length);
+};
+
+const toInt16 = (frame: Float32Array): Int16Array => {
+  const out = new Int16Array(frame.length);
+  for (let i = 0; i < frame.length; i++) {
+    const s = Math.max(-1, Math.min(1, frame[i]!));
+    out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+  }
+  return out;
+};
+
+const toBase64 = (frames: Int16Array[]): string => {
+  const bytes = new Uint8Array(frames.length * FRAME * 2);
+  frames.forEach((frame, i) => bytes.set(new Uint8Array(frame.buffer), i * FRAME * 2));
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+};
+
+export class Call {
+  private context: AudioContext | null = null;
+  private stream: MediaStream | null = null;
+  private state: CallState = "listening";
+  private pre: Int16Array[] = [];
+  private utterance: Int16Array[] | null = null;
+  private speechFrames = 0;
+  private silenceFrames = 0;
+  private loudRun = 0;
+  private floor = 0.005;
+  private carry = new Float32Array(0);
+  private held = false;
+  private audio: HTMLAudioElement | null = null;
+  private pending = "";
+  private pendingTimer: ReturnType<typeof setTimeout> | undefined;
+  private queue: Promise<void> = Promise.resolve();
+  private stopped = false;
+
+  constructor(private readonly deps: CallDeps) {}
+
+  async start(): Promise<void> {
+    this.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+    this.context = new AudioContext({ sampleRate: SAMPLE_RATE });
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
+    try {
+      await this.context.audioWorklet.addModule(url);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    const tap = new AudioWorkletNode(this.context, "voice-call-tap");
+    tap.port.onmessage = (event: MessageEvent<Float32Array>) => this.feed(event.data);
+    this.context.createMediaStreamSource(this.stream).connect(tap);
+    if (this.deps.mode === "hold") {
+      window.addEventListener("keydown", this.onKeyDown, true);
+      window.addEventListener("keyup", this.onKeyUp, true);
+    }
+    this.setState("listening");
+  }
+
+  stop(): void {
+    this.stopped = true;
+    clearTimeout(this.pendingTimer);
+    window.removeEventListener("keydown", this.onKeyDown, true);
+    window.removeEventListener("keyup", this.onKeyUp, true);
+    this.stopPlayback();
+    this.stream?.getTracks().forEach((track) => track.stop());
+    void this.context?.close();
+  }
+
+  // Speak the agent's reply; speech replaces any earlier reply still playing.
+  async say(text: string): Promise<void> {
+    try {
+      const wav = await this.deps.speak(text);
+      if (this.stopped || !wav) return this.setState("listening");
+      this.stopPlayback();
+      const audio = new Audio(`data:audio/wav;base64,${wav}`);
+      this.audio = audio;
+      audio.onended = () => {
+        if (this.audio === audio) this.finishPlayback();
+      };
+      this.setState("speaking");
+      await audio.play();
+    } catch (error) {
+      this.fail(error);
+      this.setState("listening");
+    }
+  }
+
+  private setState(state: CallState): void {
+    this.state = state;
+    this.deps.onState(state);
+  }
+
+  private fail(error: unknown): void {
+    this.deps.onError(error instanceof Error ? error.message : String(error));
+  }
+
+  private stopPlayback(): void {
+    const audio = this.audio;
+    this.audio = null;
+    audio?.pause();
+  }
+
+  private finishPlayback(): void {
+    this.audio = null;
+    if (this.state === "speaking") this.setState("listening");
+  }
+
+  private onKeyDown = (event: KeyboardEvent): void => {
+    if (event.code !== this.deps.holdKey || event.repeat || this.held) return;
+    event.preventDefault();
+    this.held = true;
+    this.interrupt();
+    this.utterance = [];
+    this.speechFrames = MIN_SPEECH_FRAMES;
+    this.setState("hearing");
+  };
+
+  private onKeyUp = (event: KeyboardEvent): void => {
+    if (event.code !== this.deps.holdKey || !this.held) return;
+    event.preventDefault();
+    this.held = false;
+    this.finishUtterance();
+  };
+
+  private interrupt(): void {
+    if (this.state === "speaking") this.stopPlayback();
+  }
+
+  private feed(samples: Float32Array): void {
+    const merged = new Float32Array(this.carry.length + samples.length);
+    merged.set(this.carry);
+    merged.set(samples, this.carry.length);
+    let offset = 0;
+    for (; offset + FRAME <= merged.length; offset += FRAME) {
+      this.frame(merged.subarray(offset, offset + FRAME));
+    }
+    this.carry = merged.slice(offset);
+  }
+
+  private frame(samples: Float32Array): void {
+    const pcm = toInt16(samples);
+    if (this.deps.mode === "hold") {
+      this.utterance?.push(pcm);
+      return;
+    }
+    const level = rms(samples);
+    const loud = level > Math.max(MIN_THRESHOLD, this.floor * NOISE_MARGIN);
+    if (!loud && this.utterance === null) this.floor = this.floor * 0.95 + level * 0.05;
+    this.loudRun = loud ? this.loudRun + 1 : 0;
+
+    if (this.utterance === null) {
+      this.pre.push(pcm);
+      if (this.pre.length > PRE_ROLL_FRAMES) this.pre.shift();
+      const needed = this.state === "speaking" ? BARGE_IN_FRAMES : START_FRAMES;
+      if (this.loudRun >= needed) {
+        this.interrupt();
+        this.utterance = [...this.pre];
+        this.pre = [];
+        this.speechFrames = this.loudRun;
+        this.silenceFrames = 0;
+        this.setState("hearing");
+      }
+      return;
+    }
+    this.utterance.push(pcm);
+    if (loud) {
+      this.speechFrames++;
+      this.silenceFrames = 0;
+    } else if (++this.silenceFrames >= END_SILENCE_FRAMES) {
+      this.finishUtterance();
+    }
+  }
+
+  private finishUtterance(): void {
+    const frames = this.utterance;
+    const speech = this.speechFrames;
+    this.utterance = null;
+    this.speechFrames = 0;
+    this.silenceFrames = 0;
+    this.loudRun = 0;
+    if (!frames || speech < MIN_SPEECH_FRAMES) return this.setState("listening");
+    this.setState("thinking");
+    const pcm = toBase64(frames);
+    this.queue = this.queue.then(() => this.handle(pcm)).catch((error) => this.fail(error));
+  }
+
+  private async handle(pcm: string): Promise<void> {
+    const heard = (await this.deps.transcribe(pcm)).trim();
+    if (this.stopped) return;
+    if (!heard) return this.setState("listening");
+    clearTimeout(this.pendingTimer);
+    this.pending = `${this.pending} ${heard}`.trim();
+    if (UNFINISHED.test(this.pending)) {
+      this.setState("listening");
+      this.pendingTimer = setTimeout(() => this.flush(), UNFINISHED_WAIT_MS);
+      return;
+    }
+    await this.flush();
+  }
+
+  private async flush(): Promise<void> {
+    const text = this.pending;
+    this.pending = "";
+    if (!text || this.stopped) return;
+    this.setState("thinking");
+    try {
+      await this.deps.send(text);
+    } catch (error) {
+      this.fail(error);
+      this.setState("listening");
+    }
+  }
+}
