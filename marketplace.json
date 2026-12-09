@@ -19,6 +19,11 @@
       "id": "threads",
       "displayName": "Threads",
       "description": "Actions on threads and messages."
+    },
+    {
+      "id": "voice",
+      "displayName": "Voice",
+      "description": "Talk to agents and hear their replies."
     }
   ],
   "plugins": [
@@ -84,6 +89,27 @@
         }
       },
       "overview": "Assistant replies get a Fork button on the message. Right-click a thread and choose Fork to fork it from the last reply."
+    },
+    {
+      "id": "voice-call",
+      "displayName": "Voice call",
+      "description": "Talk to a thread's agent by voice. Speech is recognized and spoken on this Mac.",
+      "icon": "Phone",
+      "tags": ["voice", "speech", "parakeet", "local"],
+      "author": {
+        "name": "Egor",
+        "github": "frenme",
+        "url": "https://github.com/frenme"
+      },
+      "category": "voice",
+      "source": {
+        "git": {
+          "url": "https://github.com/frenme/bb-plugins.git",
+          "ref": "main",
+          "subdir": "voice-call"
+        }
+      },
+      "overview": "Press the wave button by the microphone and talk. Your speech is recognized on this Mac with Parakeet in 25 languages, sent to the thread, and the agent's reply is read back with a macOS or neural voice. Nothing leaves the machine.\n\nTwo modes: send when you pause, or hold Right Option. Talk over a reply to interrupt it. The first call downloads about 500 MB of speech models."
     }
   ]
 }
