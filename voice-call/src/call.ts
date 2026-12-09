@@ -242,7 +242,8 @@ export class Call {
 
   private frame(samples: Float32Array): void {
     const pcm = toInt16(samples);
-    this.deps.onLevel(rms(samples));
+    // With a hold key the strip only moves while the key is held.
+    this.deps.onLevel(this.deps.mode === "hold" && !this.held ? 0 : rms(samples));
     if (this.deps.mode === "hold") {
       this.utterance?.push(pcm);
       return;
