@@ -12,6 +12,9 @@
     "bb": ">=0.51.0",
     "bbPluginSdk": ">=0.6.177"
   },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
   "bb": {
     "name": "Fork",
     "description": "Fork an assistant reply from its button, or a thread from its menu.",
