@@ -1,7 +1,8 @@
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { Parakeet } from "./src/parakeet";
-import { isRussian, synthesize, toSpeech } from "./src/speak";
+import { detectLanguage, voiceFor } from "./src/language";
+import { synthesize, toSpeech } from "./src/speak";
 
 export const REPLY_CHANNEL = "reply";
 
@@ -24,8 +25,21 @@ export default function register(bb: BbPluginApi) {
   const settings = bb.settings.define({
     parakeetBinary: { type: "string", label: "Parakeet binary", default: "" },
     parakeetModel: { type: "string", label: "Parakeet model folder", default: "" },
-    voice: { type: "string", label: "Voice for other languages (macOS name, empty for the default)", default: "" },
-    voiceRu: { type: "string", label: "Voice for Russian (macOS name)", default: "Milena" },
+    voice: { type: "string", label: "Voice for English and unknown languages (macOS name, empty for the system default)", default: "" },
+    voices: {
+      type: "string",
+      label: "Voice per language, as JSON like {\"ru\": \"Milena\"}",
+      experimental_multiline: true,
+      experimental_schema: z.string().refine((value) => {
+        try {
+          const parsed: unknown = JSON.parse(value);
+          return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
+        } catch {
+          return false;
+        }
+      }, "Voices must be a JSON object"),
+      default: "{}",
+    },
   });
 
   let engine: { key: string; parakeet: Parakeet } | null = null;
@@ -50,8 +64,9 @@ export default function register(bb: BbPluginApi) {
     async speak({ text }) {
       const spoken = toSpeech(text);
       if (!spoken) return { wav: "" };
-      const { voice, voiceRu } = await settings.get();
-      const chosen = isRussian(spoken) ? voiceRu : voice;
+      const { voice, voices } = await settings.get();
+      const language = await detectLanguage(spoken).catch(() => null);
+      const chosen = await voiceFor(language, JSON.parse(voices) as Record<string, string>, voice);
       return { wav: (await synthesize(spoken, chosen)).toString("base64") };
     },
     async send({ threadId, text }) {

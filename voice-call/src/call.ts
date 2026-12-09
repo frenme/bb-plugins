@@ -21,7 +21,21 @@ const MIN_SPEECH_FRAMES = 12;
 const MIN_THRESHOLD = 0.015;
 const NOISE_MARGIN = 3;
 const UNFINISHED_WAIT_MS = 2000;
-const UNFINISHED = /(?:[,\-—…]|\b(?:and|but|or|so|because|if|then|и|но|а|или|что|чтобы|потому что|если|тогда))\s*$/i;
+// A trailing comma, dash or a joining word means the phrase is not finished.
+const UNFINISHED = new RegExp(
+  `(?:[,\\-—…]|(?<!\\p{L})(?:${[
+    "and|but|or|so|because|if|then",
+    "и|но|а|или|что|чтобы|потому что|если|тогда",
+    "і|та|але|або|бо|щоб|якщо|тоді",
+    "und|aber|oder|weil|dass|wenn|dann",
+    "et|mais|ou|parce que|que|si|alors",
+    "y|pero|o|porque|que|si|entonces",
+    "e|ma|o|perché|che|se|allora|mas|ou|porque|se|então",
+    "i|ale|lub|bo|że|jeśli|a|nebo|protože|že|pokud",
+    "en|maar|of|omdat|dat|als|och|men|eller|för att|att|om",
+  ].join("|")})\\s*)\\s*$`,
+  "iu",
+);
 
 const WORKLET = `class Tap extends AudioWorkletProcessor {
   process(inputs) {

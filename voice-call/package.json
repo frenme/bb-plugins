@@ -13,8 +13,8 @@
     "bbPluginSdk": ">=0.6.177"
   },
   "dependencies": {
-    "zod": "^4.6.7",
-    "@radix-ui/react-slot": "^1.5.0"
+    "@radix-ui/react-slot": "^1.5.0",
+    "zod": "^4.6.7"
   },
   "bb": {
     "name": "Voice call",
@@ -30,9 +30,9 @@
     "@radix-ui/react-tooltip": "^1.4.1",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
-    "typescript": "^7.0.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "tailwind-merge": "^3.7.0"
+    "tailwind-merge": "^3.7.0",
+    "typescript": "^7.0.2"
   }
 }

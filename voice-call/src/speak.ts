@@ -5,17 +5,13 @@ import { join } from "node:path";
 
 const MAX_SPOKEN_CHARS = 1500;
 
-export const isRussian = (text: string): boolean =>
-  (text.match(/\p{Script=Cyrillic}/gu)?.length ?? 0) > (text.match(/\p{Script=Latin}/gu)?.length ?? 0);
-
 // Drop what a voice should not read: code, links, markup.
 export function toSpeech(markdown: string): string {
-  const [code, link] = isRussian(markdown) ? ["Код опущен.", "ссылка"] : ["Code omitted.", "link"];
   const text = markdown
-    .replace(/```[\s\S]*?```/g, ` ${code} `)
+    .replace(/```[\s\S]*?```/g, ". ")
     .replace(/`([^`]*)`/g, "$1")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/https?:\/\/\S+/g, ` ${link} `)
+    .replace(/https?:\/\/\S+/g, "")
     .replace(/^#{1,6}\s*/gm, "")
     .replace(/[*_>|~]/g, "")
     .replace(/\s+/g, " ")
