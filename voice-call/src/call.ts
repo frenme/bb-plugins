@@ -1,12 +1,17 @@
+import { splitForSpeech, toSpeech } from "./text";
+
 export type CallState = "listening" | "hearing" | "thinking" | "speaking";
 export type CallMode = "auto" | "hold";
 
 export type CallDeps = {
   mode: CallMode;
   holdKey: string;
+  // Silence after your speech, in milliseconds, before the phrase is sent.
+  pauseMs(): number;
   transcribe(pcmBase64: string): Promise<string>;
   send(text: string): Promise<void>;
-  speak(text: string): Promise<string>;
+  // Speak one chunk; `language` is the one detected for the first chunk, null to detect.
+  speak(text: string, language: string | null, sample: string): Promise<{ wav: string; language: string | null }>;
   onLevel(level: number): void;
   onState(state: CallState): void;
   onError(message: string): void;
@@ -16,8 +21,11 @@ const SAMPLE_RATE = 16_000;
 const FRAME = 320; // 20 ms
 const PRE_ROLL_FRAMES = 15;
 const START_FRAMES = 5;
-const BARGE_IN_FRAMES = 12;
-const END_SILENCE_FRAMES = 35;
+const BARGE_IN_FRAMES = 15;
+const FRAME_MS = 20;
+const ECHO_GUARD_MS = 1000;
+const ECHO_MEMORY_MS = 90_000;
+const BARGE_IN_MARGIN = 2.5;
 const MIN_SPEECH_FRAMES = 12;
 const MIN_THRESHOLD = 0.015;
 const NOISE_MARGIN = 3;
@@ -49,6 +57,8 @@ const WORKLET = `class Tap extends AudioWorkletProcessor {
   }
 }
 registerProcessor("voice-call-tap", Tap);`;
+
+const normalize = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
 const rms = (frame: Float32Array): number => {
   let sum = 0;
@@ -88,6 +98,10 @@ export class Call {
   private carry = new Float32Array(0);
   private held = false;
   private audio: HTMLAudioElement | null = null;
+  private endPlayback: (() => void) | null = null;
+  private sayTurn = 0;
+  private guardUntil = 0;
+  private spoken = { text: "", at: 0 };
   private pending = "";
   private pendingTimer: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<void> = Promise.resolve();
@@ -126,23 +140,45 @@ export class Call {
     void this.context?.close();
   }
 
-  // Speak the agent's reply; speech replaces any earlier reply still playing.
-  async say(text: string): Promise<void> {
+  // Speak the agent's reply chunk by chunk; the next chunk is made while one plays.
+  // A newer reply, an interruption or the end of the call cancels the rest.
+  async say(reply: string): Promise<void> {
+    const turn = ++this.sayTurn;
+    this.stopPlayback();
+    const sample = toSpeech(reply);
+    this.spoken = { text: normalize(sample), at: Date.now() };
+    const chunks = splitForSpeech(sample);
+    if (chunks.length === 0) return this.setState("listening");
+    const live = () => turn === this.sayTurn && !this.stopped;
     try {
-      const wav = await this.deps.speak(text);
-      if (this.stopped || !wav) return this.setState("listening");
-      this.stopPlayback();
-      const audio = new Audio(`data:audio/wav;base64,${wav}`);
-      this.audio = audio;
-      audio.onended = () => {
-        if (this.audio === audio) this.finishPlayback();
-      };
-      this.setState("speaking");
-      await audio.play();
+      let language: string | null = null;
+      let upcoming = this.deps.speak(chunks[0]!, null, sample);
+      for (let i = 0; i < chunks.length && live(); i++) {
+        const made = await upcoming;
+        if (i === 0) language = made.language;
+        if (!live()) return;
+        if (i + 1 < chunks.length) upcoming = this.deps.speak(chunks[i + 1]!, language, sample);
+        this.setState("speaking");
+        await this.play(made.wav);
+      }
+      if (live()) this.setState("listening");
     } catch (error) {
       this.fail(error);
-      this.setState("listening");
+      if (live()) this.setState("listening");
+    } finally {
+      if (live()) this.guardUntil = Date.now() + ECHO_GUARD_MS;
     }
+  }
+
+  private play(wav: string): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const audio = new Audio(`data:audio/wav;base64,${wav}`);
+      this.audio = audio;
+      this.endPlayback = resolve;
+      audio.onended = () => resolve();
+      audio.onerror = () => resolve();
+      audio.play().catch(() => resolve());
+    });
   }
 
   private setState(state: CallState): void {
@@ -155,14 +191,12 @@ export class Call {
   }
 
   private stopPlayback(): void {
+    this.sayTurn++;
     const audio = this.audio;
     this.audio = null;
     audio?.pause();
-  }
-
-  private finishPlayback(): void {
-    this.audio = null;
-    if (this.state === "speaking") this.setState("listening");
+    this.endPlayback?.();
+    this.endPlayback = null;
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {
@@ -208,10 +242,16 @@ export class Call {
       return;
     }
     const level = rms(samples);
-    const loud = level > Math.max(MIN_THRESHOLD, this.floor * NOISE_MARGIN);
+    // Our own voice leaks into the microphone: while it plays, only a clearly louder voice counts.
+    const margin = this.state === "speaking" ? BARGE_IN_MARGIN : 1;
+    const loud = level > Math.max(MIN_THRESHOLD, this.floor * NOISE_MARGIN) * margin;
     if (!loud && this.utterance === null) this.floor = this.floor * 0.95 + level * 0.05;
     this.loudRun = loud ? this.loudRun + 1 : 0;
 
+    if (this.utterance === null && this.state !== "speaking" && Date.now() < this.guardUntil) {
+      this.loudRun = 0;
+      return;
+    }
     if (this.utterance === null) {
       this.pre.push(pcm);
       if (this.pre.length > PRE_ROLL_FRAMES) this.pre.shift();
@@ -230,7 +270,7 @@ export class Call {
     if (loud) {
       this.speechFrames++;
       this.silenceFrames = 0;
-    } else if (++this.silenceFrames >= END_SILENCE_FRAMES) {
+    } else if (++this.silenceFrames * FRAME_MS >= this.deps.pauseMs()) {
       this.finishUtterance();
     }
   }
@@ -252,7 +292,7 @@ export class Call {
     const heard = (await this.deps.transcribe(pcm)).trim();
     if (this.stopped) return;
     const letters = heard.toLowerCase().replace(/[^\p{L}]+/gu, "");
-    if (!letters || FILLER.test(letters)) return this.setState("listening");
+    if (!letters || FILLER.test(letters) || this.isEcho(letters)) return this.setState("listening");
     clearTimeout(this.pendingTimer);
     this.pending = `${this.pending} ${heard}`.trim();
     if (UNFINISHED.test(this.pending)) {
@@ -261,6 +301,11 @@ export class Call {
       return;
     }
     await this.flush();
+  }
+
+  // What the microphone heard is what we just said aloud.
+  private isEcho(letters: string): boolean {
+    return letters.length >= 6 && Date.now() - this.spoken.at < ECHO_MEMORY_MS && this.spoken.text.includes(letters);
   }
 
   private async flush(): Promise<void> {

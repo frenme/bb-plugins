@@ -3,7 +3,8 @@ import { z } from "zod";
 import { Parakeet } from "./src/parakeet";
 import { detectLanguage, voiceFor } from "./src/language";
 import { LANGUAGES } from "./src/languages";
-import { synthesize, toSpeech } from "./src/speak";
+import { hasNeuralVoice, prepareNeural, synthesizeNeural } from "./src/neural";
+import { synthesize } from "./src/speak";
 
 export const REPLY_CHANNEL = "reply";
 
@@ -13,8 +14,19 @@ export const rpcContract = defineRpcContract({
     output: z.object({ text: z.string() }),
   },
   speak: {
-    input: z.object({ text: z.string().min(1), language: z.enum(LANGUAGES).optional() }).strict(),
-    output: z.object({ wav: z.string() }),
+    input: z
+      .object({
+        text: z.string().min(1),
+        language: z.enum(LANGUAGES).optional(),
+        // The whole reply, so the language is judged on more than one sentence.
+        sample: z.string().optional(),
+      })
+      .strict(),
+    output: z.object({ wav: z.string(), language: z.string().nullable() }),
+  },
+  prepare: {
+    input: z.object({ language: z.enum(LANGUAGES) }).strict(),
+    output: z.object({ ready: z.boolean() }),
   },
   send: {
     input: z.object({ threadId: z.string().min(1), text: z.string().min(1) }).strict(),
@@ -26,7 +38,17 @@ export default function register(bb: BbPluginApi) {
   const settings = bb.settings.define({
     parakeetBinary: { type: "string", label: "Parakeet binary", default: "" },
     parakeetModel: { type: "string", label: "Parakeet model folder", default: "" },
-    voice: { type: "string", label: "Voice for English and unknown languages (macOS name, empty to pick an English one)", default: "" },
+    engine: {
+      type: "select",
+      label: "Speech engine",
+      options: ["neural", "macos"],
+      experimental_optionLabels: {
+        neural: "Neural voices (downloaded once, falls back to macOS)",
+        macos: "macOS voices",
+      },
+      default: "neural",
+    },
+    voice: { type: "string", label: "macOS voice for English and unknown languages (macOS name, empty to pick an English one)", default: "" },
     voices: {
       type: "string",
       label: "Voice per language, as JSON like {\"ru\": \"Milena\"}",
@@ -62,13 +84,26 @@ export default function register(bb: BbPluginApi) {
       const text = await (await parakeet()).transcribe(Buffer.from(pcm, "base64"));
       return { text: text.trim() };
     },
-    async speak({ text, language: forced }) {
-      const spoken = toSpeech(text);
-      if (!spoken) return { wav: "" };
-      const { voice, voices } = await settings.get();
-      const language = forced ?? (await detectLanguage(spoken).catch(() => null));
-      const chosen = await voiceFor(language, JSON.parse(voices) as Record<string, string>, voice);
-      return { wav: (await synthesize(spoken, chosen)).toString("base64") };
+    async speak({ text, language: forced, sample }) {
+      const settingsNow = await settings.get();
+      const language = forced ?? (await detectLanguage(sample ?? text).catch(() => null));
+      if (settingsNow.engine === "neural" && hasNeuralVoice(language ?? "en")) {
+        try {
+          const wav = await synthesizeNeural(bb.storage.experimental_directory(), language ?? "en", text);
+          return { wav: wav.toString("base64"), language };
+        } catch (error) {
+          bb.log.warn(`Neural voice failed, using macOS: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      const chosen = await voiceFor(language, JSON.parse(settingsNow.voices) as Record<string, string>, settingsNow.voice);
+      return { wav: (await synthesize(text, chosen)).toString("base64"), language };
+    },
+    async prepare({ language }) {
+      if (!hasNeuralVoice(language)) return { ready: false };
+      await prepareNeural(bb.storage.experimental_directory(), language).catch((error: unknown) => {
+        bb.log.warn(`Could not prepare the ${language} voice: ${error instanceof Error ? error.message : String(error)}`);
+      });
+      return { ready: true };
     },
     async send({ threadId, text }) {
       const result = await bb.sdk.threads.send({

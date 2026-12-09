@@ -20,6 +20,10 @@ export async function detectLanguage(text: string): Promise<string | null> {
   return language === "" ? null : language;
 }
 
+// Premium and Enhanced voices sound best, plain names come next, then regional variants.
+const quality = (name: string): number =>
+  name.includes("(Premium)") ? 0 : name.includes("(Enhanced)") ? 1 : name.includes("(") ? 3 : 2;
+
 let installed: Promise<Map<string, string[]>> | null = null;
 
 // Installed macOS voices by language code, the plainest names first.
@@ -33,7 +37,7 @@ function listVoices(): Promise<Map<string, string[]>> {
       byLanguage.set(language, [...(byLanguage.get(language) ?? []), name]);
     }
     for (const names of byLanguage.values()) {
-      names.sort((a, b) => Number(a.includes("(")) - Number(b.includes("(")) || a.localeCompare(b));
+      names.sort((a, b) => quality(a) - quality(b) || a.localeCompare(b));
     }
     return byLanguage;
   });
@@ -50,7 +54,7 @@ const NOVELTY = new Set([
 async function englishVoice(): Promise<string> {
   const voices = await listVoices();
   const names = (voices.get("en") ?? []).filter((name) => !NOVELTY.has(name));
-  return names.includes("Samantha") ? "Samantha" : (names[0] ?? "");
+  return names.find((name) => /\((Premium|Enhanced)\)/.test(name)) ?? (names.includes("Samantha") ? "Samantha" : (names[0] ?? ""));
 }
 
 // Voice for a language: the user's override, else an installed voice, else English.

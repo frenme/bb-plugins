@@ -16,7 +16,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { LANGUAGES } from "./src/languages";
+import { LANGUAGES, type Language } from "./src/languages";
 import type { rpcContract } from "./server";
 import { Call, type CallMode, type CallState } from "./src/call";
 
@@ -51,15 +51,29 @@ const LABEL: Record<CallState, string> = {
 };
 
 const LANGUAGE_KEY = "voice-call:language";
+const PAUSE_KEY = "voice-call:pause";
+const PAUSES = [0.5, 0.7, 1, 1.5, 2, 3, 5];
+const DEFAULT_PAUSE = 0.7;
 const AUTO = "auto";
 const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
+
+const isLanguage = (value: string): value is Language => (LANGUAGES as readonly string[]).includes(value);
 
 function savedLanguage(): string {
   try {
     const value = localStorage.getItem(LANGUAGE_KEY);
-    return value !== null && (LANGUAGES as readonly string[]).includes(value) ? value : AUTO;
+    return value !== null && isLanguage(value) ? value : AUTO;
   } catch {
     return AUTO;
+  }
+}
+
+function savedPause(): number {
+  try {
+    const value = Number(localStorage.getItem(PAUSE_KEY));
+    return PAUSES.includes(value) ? value : DEFAULT_PAUSE;
+  } catch {
+    return DEFAULT_PAUSE;
   }
 }
 
@@ -148,10 +162,30 @@ function CallBar({ threadId }: { threadId: string }) {
   const [language, setLanguage] = useState(savedLanguage);
   const languageRef = useRef(language);
   languageRef.current = language;
+  const [pause, setPause] = useState(savedPause);
+  const pauseRef = useRef(pause);
+  pauseRef.current = pause;
   const [state, setState] = useState<CallState>("listening");
   const [error, setError] = useState<string | null>(null);
   const call = useRef<Call | null>(null);
   const level = useRef(0);
+
+  const [preparing, setPreparing] = useState(false);
+  useEffect(() => {
+    // Fetch the neural voice ahead of the first reply: the chosen language, else the interface language.
+    const guess = navigator.language.slice(0, 2);
+    const wanted = language !== AUTO ? language : isLanguage(guess) ? guess : "en";
+    if (!isLanguage(wanted)) return;
+    let current = true;
+    setPreparing(true);
+    rpcRef.current
+      .call("prepare", { language: wanted })
+      .catch(() => undefined)
+      .finally(() => current && setPreparing(false));
+    return () => {
+      current = false;
+    };
+  }, [language]);
 
   useRealtime("reply", (payload) => {
     const reply = payload as { threadId?: string; text?: string };
@@ -162,12 +196,14 @@ function CallBar({ threadId }: { threadId: string }) {
     const next = new Call({
       mode,
       holdKey: HOLD_KEY,
+      pauseMs: () => pauseRef.current * 1000,
       transcribe: async (pcm) => (await rpcRef.current.call("transcribe", { pcm })).text,
       send: async (text) => void (await rpcRef.current.call("send", { threadId, text })),
-      speak: async (text) => {
-        const forced = languageRef.current;
-        const input = forced === AUTO ? { text } : { text, language: forced as (typeof LANGUAGES)[number] };
-        return (await rpcRef.current.call("speak", input)).wav;
+      speak: async (text, detected, sample) => {
+        const choice = languageRef.current;
+        const wanted = choice === AUTO ? detected : choice;
+        const language = wanted !== null && isLanguage(wanted) ? wanted : undefined;
+        return rpcRef.current.call("speak", { text, sample, ...(language ? { language } : {}) });
       },
       onLevel: (value) => {
         level.current = value;
@@ -186,7 +222,11 @@ function CallBar({ threadId }: { threadId: string }) {
     };
   }, [threadId, mode]);
 
-  const hint = mode === "hold" && state === "listening" ? "Hold Right Option to talk" : null;
+  const hint = preparing
+    ? "Downloading the voice…"
+    : mode === "hold" && state === "listening"
+      ? "Hold Right Option to talk"
+      : null;
   const text = error ?? hint;
 
   return (
@@ -244,6 +284,25 @@ function CallBar({ threadId }: { threadId: string }) {
             <DropdownMenuRadioItem value="auto">Send when I pause</DropdownMenuRadioItem>
             <DropdownMenuRadioItem value="hold">Hold Right Option to talk</DropdownMenuRadioItem>
           </DropdownMenuRadioGroup>
+          {mode === "auto" ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>Pause before sending</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={String(pause)}
+                onValueChange={(value) => {
+                  remember(PAUSE_KEY, value);
+                  setPause(Number(value));
+                }}
+              >
+                {PAUSES.map((seconds) => (
+                  <DropdownMenuRadioItem key={seconds} value={String(seconds)}>
+                    {seconds} s
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
       <Button
