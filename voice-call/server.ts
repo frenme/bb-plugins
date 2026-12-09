@@ -25,7 +25,7 @@ export default function register(bb: BbPluginApi) {
   const settings = bb.settings.define({
     parakeetBinary: { type: "string", label: "Parakeet binary", default: "" },
     parakeetModel: { type: "string", label: "Parakeet model folder", default: "" },
-    voice: { type: "string", label: "Voice for English and unknown languages (macOS name, empty for the system default)", default: "" },
+    voice: { type: "string", label: "Voice for English and unknown languages (macOS name, empty to pick an English one)", default: "" },
     voices: {
       type: "string",
       label: "Voice per language, as JSON like {\"ru\": \"Milena\"}",

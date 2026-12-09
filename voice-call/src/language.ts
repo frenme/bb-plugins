@@ -54,7 +54,7 @@ const NOVELTY = new Set([
 // The English voice used when nothing better fits: Samantha, else any plain installed English voice.
 async function englishVoice(): Promise<string> {
   const voices = await listVoices();
-  const names = ["en", "en-gb"].flatMap((key) => voices.get(key) ?? []).filter((name) => !NOVELTY.has(name));
+  const names = (voices.get("en") ?? []).filter((name) => !NOVELTY.has(name));
   return names.includes("Samantha") ? "Samantha" : (names[0] ?? "");
 }
 
