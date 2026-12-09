@@ -8,7 +8,6 @@ export type CallDeps = {
   send(text: string): Promise<void>;
   speak(text: string): Promise<string>;
   onLevel(level: number): void;
-  onHeard(text: string): void;
   onState(state: CallState): void;
   onError(message: string): void;
 };
@@ -254,7 +253,6 @@ export class Call {
     if (this.stopped) return;
     const letters = heard.toLowerCase().replace(/[^\p{L}]+/gu, "");
     if (!letters || FILLER.test(letters)) return this.setState("listening");
-    this.deps.onHeard(heard);
     clearTimeout(this.pendingTimer);
     this.pending = `${this.pending} ${heard}`.trim();
     if (UNFINISHED.test(this.pending)) {
