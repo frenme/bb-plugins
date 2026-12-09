@@ -143,8 +143,8 @@ export class Call {
   // Speak the agent's reply chunk by chunk; the next chunk is made while one plays.
   // A newer reply, an interruption or the end of the call cancels the rest.
   async say(reply: string): Promise<void> {
-    const turn = ++this.sayTurn;
     this.stopPlayback();
+    const turn = ++this.sayTurn;
     const sample = toSpeech(reply);
     this.spoken = { text: normalize(sample), at: Date.now() };
     const chunks = splitForSpeech(sample);
