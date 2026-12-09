@@ -7,6 +7,7 @@ export type CallDeps = {
   transcribe(pcmBase64: string): Promise<string>;
   send(text: string): Promise<void>;
   speak(text: string): Promise<string>;
+  onLevel(level: number): void;
   onState(state: CallState): void;
   onError(message: string): void;
 };
@@ -178,8 +179,11 @@ export class Call {
     this.finishUtterance();
   };
 
-  private interrupt(): void {
-    if (this.state === "speaking") this.stopPlayback();
+  // Silence the reply that is playing, if any.
+  interrupt(): void {
+    if (this.state !== "speaking") return;
+    this.stopPlayback();
+    this.setState("listening");
   }
 
   private feed(samples: Float32Array): void {
@@ -195,6 +199,7 @@ export class Call {
 
   private frame(samples: Float32Array): void {
     const pcm = toInt16(samples);
+    this.deps.onLevel(rms(samples));
     if (this.deps.mode === "hold") {
       this.utterance?.push(pcm);
       return;

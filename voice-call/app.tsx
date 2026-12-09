@@ -71,6 +71,22 @@ function remember(key: string, value: string) {
   }
 }
 
+function CloseIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true">
+      <path d="M6 6l12 12M18 6L6 18" />
+    </svg>
+  );
+}
+
+function StopIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <rect x="4" y="4" width="16" height="16" rx="4" />
+    </svg>
+  );
+}
+
 function MoreIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -79,6 +95,49 @@ function MoreIcon() {
       <circle cx="19" cy="12" r="1.75" />
     </svg>
   );
+}
+
+const BAR_WIDTH = 3;
+const BAR_GAP = 2;
+const BAR_HEIGHT = 28;
+const HISTORY_STEP_MS = 30;
+
+// A scrolling strip of the microphone level: dots in silence, tall bars when you speak.
+function Waveform({ level }: { level: { current: number } }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const element = canvas.current;
+    const context = element?.getContext("2d");
+    if (!element || !context) return;
+    const ratio = window.devicePixelRatio || 1;
+    const width = element.clientWidth;
+    element.width = width * ratio;
+    element.height = BAR_HEIGHT * ratio;
+    context.scale(ratio, ratio);
+    context.fillStyle = getComputedStyle(element).color;
+    const count = Math.floor(width / (BAR_WIDTH + BAR_GAP));
+    const history = new Array<number>(count).fill(0);
+    let last = 0;
+    let frame = 0;
+    const draw = (now: number) => {
+      if (now - last >= HISTORY_STEP_MS) {
+        last = now;
+        history.push(Math.min(1, level.current * 6) ** 0.7);
+        history.shift();
+      }
+      context.clearRect(0, 0, width, BAR_HEIGHT);
+      history.forEach((value, index) => {
+        const height = Math.max(BAR_WIDTH, value * BAR_HEIGHT);
+        context.beginPath();
+        context.roundRect(index * (BAR_WIDTH + BAR_GAP), (BAR_HEIGHT - height) / 2, BAR_WIDTH, height, BAR_WIDTH / 2);
+        context.fill();
+      });
+      frame = requestAnimationFrame(draw);
+    };
+    frame = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(frame);
+  }, [level]);
+  return <canvas ref={canvas} className="h-7 min-w-0 flex-1 text-foreground/70" />;
 }
 
 function CallBar({ threadId }: { threadId: string }) {
@@ -92,6 +151,7 @@ function CallBar({ threadId }: { threadId: string }) {
   const [state, setState] = useState<CallState>("listening");
   const [error, setError] = useState<string | null>(null);
   const call = useRef<Call | null>(null);
+  const level = useRef(0);
 
   useRealtime("reply", (payload) => {
     const reply = payload as { threadId?: string; text?: string };
@@ -109,6 +169,9 @@ function CallBar({ threadId }: { threadId: string }) {
         const input = forced === AUTO ? { text } : { text, language: forced as (typeof LANGUAGES)[number] };
         return (await rpcRef.current.call("speak", input)).wav;
       },
+      onLevel: (value) => {
+        level.current = value;
+      },
       onState: setState,
       onError: setError,
     });
@@ -123,17 +186,30 @@ function CallBar({ threadId }: { threadId: string }) {
     };
   }, [threadId, mode]);
 
+  const hint = mode === "hold" && state === "listening" ? "Hold Right Option to talk" : null;
+
   return (
-    <div
-      role="status"
-      className="fixed right-4 bottom-4 z-50 flex items-center gap-1 rounded-xl border border-border bg-card py-1 pr-1 pl-3 text-sm text-card-foreground shadow-lg"
-    >
-      <span className="pr-1">
-        {error ?? (mode === "hold" && state === "listening" ? "Hold Right Option" : LABEL[state])}
-      </span>
+    <div role="status" className="flex items-center gap-2 rounded-2xl border border-border bg-card px-3 py-2 text-card-foreground">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-8 rounded-lg"
+        aria-label="End voice call"
+        onClick={() => setActiveThread(null)}
+      >
+        <CloseIcon />
+      </Button>
+      {error ?? hint ? (
+        <span className={`min-w-0 flex-1 truncate text-sm ${error ? "text-destructive" : "text-muted-foreground"}`}>
+          {error ?? hint}
+        </span>
+      ) : (
+        <Waveform level={level} />
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="ghost" size="icon" className="size-7 rounded-lg" aria-label="Call settings">
+          <Button type="button" variant="ghost" size="icon" className="size-8 rounded-lg" aria-label="Call settings">
             <MoreIcon />
           </Button>
         </DropdownMenuTrigger>
@@ -167,16 +243,26 @@ function CallBar({ threadId }: { threadId: string }) {
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Button type="button" variant="ghost" className="h-7 rounded-lg px-2 text-xs" onClick={() => setActiveThread(null)}>
-        End
+      <Button
+        type="button"
+        variant="secondary"
+        size="icon"
+        className="size-8 rounded-lg"
+        aria-label="Stop speaking"
+        disabled={state !== "speaking"}
+        onClick={() => call.current?.interrupt()}
+      >
+        <StopIcon />
       </Button>
     </div>
   );
 }
 
-function CallOverlay() {
-  const threadId = useActiveThread();
-  return threadId === null ? null : <CallBar key={threadId} threadId={threadId} />;
+function CallBanner() {
+  const composer = useComposer();
+  const active = useActiveThread();
+  if (composer.scope.kind !== "thread" || active !== composer.scope.threadId) return null;
+  return <CallBar threadId={composer.scope.threadId} />;
 }
 
 // Vertical bars of different heights, drawn like the microphone icon: thin round strokes.
@@ -227,10 +313,10 @@ function CallAction() {
 }
 
 export default definePluginApp((app) => {
-  app.slots.experimental_appOverlay({ id: "call-bar", component: CallOverlay });
   app.composer.customize({
     id: "voice-call",
     scopes: ["thread"],
     actions: [{ id: "call", component: CallAction }],
+    banners: [{ id: "call-bar", component: CallBanner, chrome: "bare" }],
   });
 });
