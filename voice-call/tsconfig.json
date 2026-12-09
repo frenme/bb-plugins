@@ -7,8 +7,24 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "lib": ["es2023", "dom"],
-    "types": ["node"]
+    "lib": [
+      "es2023",
+      "dom"
+    ],
+    "types": [
+      "node"
+    ],
+    "paths": {
+      "@/*": [
+        "./*"
+      ]
+    }
   },
-  "include": ["*.ts", "*.tsx", "src"]
+  "include": [
+    "*.ts",
+    "*.tsx",
+    "src",
+    "components",
+    "lib"
+  ]
 }

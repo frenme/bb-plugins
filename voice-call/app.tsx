@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import * as Tooltip from "@radix-ui/react-tooltip";
 import {
   definePluginApp,
   useComposer,
   useRealtime,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
+import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { rpcContract } from "./server";
 import { Call, type CallMode, type CallState } from "./src/call";
 
@@ -146,49 +147,24 @@ function CallAction() {
   const calling = active === threadId;
   const label = calling ? "End voice call" : "Start voice call";
   return (
-    <Tooltip.Provider delayDuration={300}>
-      <Tooltip.Root>
-        <Tooltip.Trigger asChild>
-          <button
+    <TooltipProvider delayDuration={300}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
+            className="size-8 rounded-lg"
             aria-label={label}
             aria-pressed={calling}
             onClick={() => setActiveThread(calling ? null : threadId)}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 32,
-              height: 32,
-              marginRight: -4,
-              borderRadius: 8,
-              border: "none",
-              background: calling ? "var(--accent, #8883)" : "transparent",
-              color: calling ? "var(--primary, #4ade80)" : "inherit",
-              cursor: "pointer",
-            }}
           >
             <WaveIcon />
-          </button>
-        </Tooltip.Trigger>
-        <Tooltip.Portal>
-          <Tooltip.Content
-            side="top"
-            sideOffset={6}
-            style={{
-              zIndex: 100,
-              padding: "6px 12px",
-              borderRadius: 8,
-              background: "var(--foreground, #ddd)",
-              color: "var(--background, #111)",
-              font: "13px system-ui",
-            }}
-          >
-            {label}
-          </Tooltip.Content>
-        </Tooltip.Portal>
-      </Tooltip.Root>
-    </Tooltip.Provider>
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="top">{label}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }
 
