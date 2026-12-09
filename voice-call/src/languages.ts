@@ -5,3 +5,5 @@ export const LANGUAGES = [
 ] as const;
 
 export type Language = (typeof LANGUAGES)[number];
+
+export const isLanguage = (value: string): value is Language => (LANGUAGES as readonly string[]).includes(value);

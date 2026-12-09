@@ -1,7 +1,7 @@
 const MAX_SPOKEN_CHARS = 1500;
 const MAX_CHUNK_CHARS = 220;
 
-// Drop what a voice should not read: code, links, markup.
+// What a voice should read: no code, links or markup.
 export function toSpeech(markdown: string): string {
   const text = markdown
     .replace(/```[\s\S]*?```/g, ". ")
@@ -16,7 +16,7 @@ export function toSpeech(markdown: string): string {
   return text.length > MAX_SPOKEN_CHARS ? `${text.slice(0, MAX_SPOKEN_CHARS)}…` : text;
 }
 
-// Sentences grouped into short chunks, so the first one is ready quickly.
+// Sentences grouped into short chunks, so the first is ready quickly.
 export function splitForSpeech(text: string): string[] {
   const chunks: string[] = [];
   let current = "";

@@ -26,7 +26,7 @@ const quality = (name: string): number =>
 
 let installed: Promise<Map<string, string[]>> | null = null;
 
-// Installed macOS voices by language code, the plainest names first.
+// Installed macOS voices by language code, best quality first.
 function listVoices(): Promise<Map<string, string[]>> {
   installed ??= run("/usr/bin/say", ["-v", "?"]).then(({ stdout }) => {
     const byLanguage = new Map<string, string[]>();
