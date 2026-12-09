@@ -244,7 +244,7 @@ function CallBar({ threadId }: { threadId: string }) {
 
   const hint = preparing
     ? "Downloading the voice…"
-    : mode === "hold" && state === "listening"
+    : mode === "hold" && state !== "hearing"
       ? "Hold Right Option to talk"
       : null;
   const text = error ?? hint;
