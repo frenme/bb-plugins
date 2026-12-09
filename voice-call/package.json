@@ -20,7 +20,7 @@
     "name": "Voice call",
     "description": "Talk to a thread's agent by voice. Speech is recognized and spoken on this Mac.",
     "branding": {
-      "icon": "Phone"
+      "icon": "./icon.svg"
     },
     "server": "./server.ts",
     "app": "./app.tsx"
@@ -39,5 +39,22 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.ts"
+  },
+  "keywords": [
+    "bb-plugin",
+    "voice",
+    "speech",
+    "hands-free",
+    "parakeet",
+    "local"
+  ],
+  "bbMarketplace": {
+    "category": "agents-and-providers",
+    "secondaryCategories": [
+      "thread-management"
+    ],
+    "screenshots": [
+      "./screenshots/overview.png"
+    ]
   }
 }
