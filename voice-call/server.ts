@@ -1,7 +1,7 @@
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { Parakeet } from "./src/parakeet";
-import { synthesize, toSpeech } from "./src/speak";
+import { isRussian, synthesize, toSpeech } from "./src/speak";
 
 export const REPLY_CHANNEL = "reply";
 
@@ -24,7 +24,8 @@ export default function register(bb: BbPluginApi) {
   const settings = bb.settings.define({
     parakeetBinary: { type: "string", label: "Parakeet binary", default: "" },
     parakeetModel: { type: "string", label: "Parakeet model folder", default: "" },
-    voice: { type: "string", label: "Voice (macOS name, empty for the default)", default: "" },
+    voice: { type: "string", label: "Voice for other languages (macOS name, empty for the default)", default: "" },
+    voiceRu: { type: "string", label: "Voice for Russian (macOS name)", default: "Milena" },
   });
 
   let engine: { key: string; parakeet: Parakeet } | null = null;
@@ -49,8 +50,9 @@ export default function register(bb: BbPluginApi) {
     async speak({ text }) {
       const spoken = toSpeech(text);
       if (!spoken) return { wav: "" };
-      const { voice } = await settings.get();
-      return { wav: (await synthesize(spoken, voice)).toString("base64") };
+      const { voice, voiceRu } = await settings.get();
+      const chosen = isRussian(spoken) ? voiceRu : voice;
+      return { wav: (await synthesize(spoken, chosen)).toString("base64") };
     },
     async send({ threadId, text }) {
       const result = await bb.sdk.threads.send({

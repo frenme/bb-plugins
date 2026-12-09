@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { definePluginApp, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
+import {
+  definePluginApp,
+  experimental_Icon as Icon,
+  useComposer,
+  useRealtime,
+  useRpc,
+} from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "./server";
 import { Call, type CallMode, type CallState } from "./src/call";
 
@@ -114,19 +120,42 @@ function CallOverlay() {
   return threadId === null ? null : <CallBar key={threadId} threadId={threadId} />;
 }
 
+function CallAction() {
+  const composer = useComposer();
+  const active = useActiveThread();
+  if (composer.scope.kind !== "thread") return null;
+  const threadId = composer.scope.threadId;
+  const calling = active === threadId;
+  return (
+    <button
+      type="button"
+      title={calling ? "End call" : "Voice call"}
+      aria-label={calling ? "End call" : "Voice call"}
+      aria-pressed={calling}
+      onClick={() => setActiveThread(calling ? null : threadId)}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: 32,
+        height: 32,
+        borderRadius: 8,
+        border: "none",
+        background: calling ? "var(--accent, #8883)" : "transparent",
+        color: calling ? "var(--primary, #4ade80)" : "inherit",
+        cursor: "pointer",
+      }}
+    >
+      <Icon name="Phone" aria-hidden />
+    </button>
+  );
+}
+
 export default definePluginApp((app) => {
   app.slots.experimental_appOverlay({ id: "call-bar", component: CallOverlay });
-  app.slots.experimental_threadAction({
-    id: "call",
-    title: "Voice call",
-    icon: "Phone",
-    group: "voice-call",
-    placement: "header",
-    useData: useActiveThread,
-    item: ({ thread, data: active }) => ({
-      label: active === thread.id ? "End call" : "Call",
-      icon: "Phone",
-      run: () => setActiveThread(active === thread.id ? null : thread.id),
-    }),
+  app.composer.customize({
+    id: "voice-call",
+    scopes: ["thread"],
+    actions: [{ id: "call", component: CallAction }],
   });
 });
