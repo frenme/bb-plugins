@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
 import { Button } from "@/components/ui/button";
 import { setActiveCall } from "../active-call";
 import { Call, type CallState } from "../call";
-import { REPLY_CHANNEL, type rpcContract } from "../contract";
+import { DOWNLOAD_CHANNEL, REPLY_CHANNEL, type rpcContract } from "../contract";
 import { errorMessage } from "../errors";
 import { isLanguage } from "../languages";
 import { AUTO_LANGUAGE } from "../preferences";
@@ -23,7 +23,8 @@ export function CallBar({ threadId }: { threadId: string }) {
   const level = useRef(0);
   const [state, setState] = useState<CallState>("listening");
   const [error, setError] = useState<string | null>(null);
-  const [preparing, setPreparing] = useState(false);
+  const [pending, setPending] = useState(0);
+  const [download, setDownload] = useState<{ label: string; percent: number } | null>(null);
   const { mode, language, speak } = settings;
 
   useRealtime(REPLY_CHANNEL, (payload) => {
@@ -31,21 +32,30 @@ export function CallBar({ threadId }: { threadId: string }) {
     if (reply.threadId === threadId && reply.text && latest.current.speak) void call.current?.say(reply.text);
   });
 
+  useRealtime(DOWNLOAD_CHANNEL, (payload) => setDownload(payload as { label: string; percent: number }));
+
+  // Run a download or start-up step, showing progress while it is under way.
+  const prepare = useCallback(
+    (step: Promise<unknown>, onError?: (error: unknown) => void) => {
+      setDownload(null);
+      setPending((count) => count + 1);
+      return step.catch(onError).finally(() => setPending((count) => count - 1));
+    },
+    [],
+  );
+
+  // Fetch the speech recognition model right away; it is large the first time.
+  useEffect(() => {
+    void prepare(rpc.current.call("prepareRecognizer", null), (cause) => setError(errorMessage(cause)));
+  }, [prepare, rpc]);
+
   // Fetch the neural voice before the first reply: the chosen language, else the interface language.
   useEffect(() => {
     const guess = navigator.language.slice(0, 2);
     const wanted = language !== AUTO_LANGUAGE ? language : isLanguage(guess) ? guess : "en";
     if (!speak || !isLanguage(wanted)) return;
-    let current = true;
-    setPreparing(true);
-    rpc.current
-      .call("prepare", { language: wanted })
-      .catch(() => undefined)
-      .finally(() => current && setPreparing(false));
-    return () => {
-      current = false;
-    };
-  }, [language, speak, rpc]);
+    void prepare(rpc.current.call("prepare", { language: wanted }));
+  }, [language, speak, prepare, rpc]);
 
   useEffect(() => {
     const next = new Call({
@@ -73,7 +83,8 @@ export function CallBar({ threadId }: { threadId: string }) {
     };
   }, [threadId, mode, latest, rpc]);
 
-  const message = error ?? (preparing ? "Downloading the voice…" : mode === "hold" && state !== "hearing" ? "Hold Right Option to talk" : null);
+  const progress = download ? `Downloading the ${download.label}… ${download.percent}%` : "Getting ready…";
+  const message = error ?? (pending > 0 ? progress : mode === "hold" && state !== "hearing" ? "Hold Right Option to talk" : null);
 
   return (
     <div role="status" className="flex items-center gap-2 rounded-2xl border border-border bg-card px-3 py-2 text-card-foreground">

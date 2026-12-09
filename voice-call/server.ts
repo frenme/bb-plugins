@@ -1,11 +1,12 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { REPLY_CHANNEL, rpcContract } from "./src/contract";
+import { DOWNLOAD_CHANNEL, REPLY_CHANNEL, rpcContract } from "./src/contract";
+import type { Progress } from "./src/downloads";
 import { errorMessage } from "./src/errors";
 import { detectLanguage, hasMacVoice, voiceFor } from "./src/language";
 import { synthesize } from "./src/macos-speech";
 import { hasNeuralVoice, prepareNeural, synthesizeNeural } from "./src/neural";
-import { Parakeet } from "./src/parakeet";
+import { Recognizer } from "./src/recognizer";
 
 const isJsonObject = (value: string): boolean => {
   try {
@@ -20,8 +21,6 @@ export default function register(bb: BbPluginApi) {
   if (process.platform !== "darwin") bb.status.needsConfiguration("Voice call needs macOS.");
 
   const settings = bb.settings.define({
-    parakeetBinary: { type: "string", label: "Parakeet binary", default: "" },
-    parakeetModel: { type: "string", label: "Parakeet model folder", default: "" },
     engine: {
       type: "select",
       label: "Speech engine",
@@ -47,26 +46,26 @@ export default function register(bb: BbPluginApi) {
     },
   });
 
-  let recognizer: { key: string; parakeet: Parakeet } | null = null;
-  const parakeet = async (): Promise<Parakeet> => {
-    const { parakeetBinary, parakeetModel } = await settings.get();
-    if (!parakeetBinary || !parakeetModel) {
-      throw new Error("Set parakeetBinary and parakeetModel in the plugin settings.");
-    }
-    const key = `${parakeetBinary}\n${parakeetModel}`;
-    if (recognizer?.key !== key) {
-      recognizer?.parakeet.stop();
-      recognizer = { key, parakeet: new Parakeet(parakeetBinary, parakeetModel) };
-    }
-    return recognizer.parakeet;
-  };
+  const filesDir = () => bb.storage.experimental_directory();
+  const recognizer = new Recognizer(filesDir());
 
-  const voicesDir = () => bb.storage.experimental_directory();
+  // Tell the page how far a download has come, at most once per percent.
+  const lastPercent = new Map<string, number>();
+  const reportProgress: Progress = (label, fraction) => {
+    const percent = Math.floor(fraction * 100);
+    if (lastPercent.get(label) === percent) return;
+    lastPercent.set(label, percent);
+    bb.realtime.publish(DOWNLOAD_CHANNEL, { label, percent });
+  };
 
   bb.rpc.register(rpcContract, {
     async transcribe({ pcm }) {
-      const text = await (await parakeet()).transcribe(Buffer.from(pcm, "base64"));
-      return { text: text.trim() };
+      return { text: await recognizer.transcribe(Buffer.from(pcm, "base64")) };
+    },
+
+    async prepareRecognizer() {
+      await recognizer.prepare(reportProgress);
+      return { ready: true };
     },
 
     async speak({ text, language: forced, sample }) {
@@ -76,7 +75,7 @@ export default function register(bb: BbPluginApi) {
       const neural = engine === "neural" || (engine === "auto" && !(await hasMacVoice(spoken)));
       if (neural && hasNeuralVoice(spoken)) {
         try {
-          const wav = await synthesizeNeural(voicesDir(), spoken, text);
+          const wav = await synthesizeNeural(filesDir(), spoken, text);
           return { wav: wav.toString("base64"), language };
         } catch (error) {
           bb.log.warn(`Neural voice failed, using macOS: ${errorMessage(error)}`);
@@ -89,7 +88,7 @@ export default function register(bb: BbPluginApi) {
     async prepare({ language }) {
       if (!hasNeuralVoice(language)) return { ready: false };
       try {
-        await prepareNeural(voicesDir(), language);
+        await prepareNeural(filesDir(), language, reportProgress);
       } catch (error) {
         bb.log.warn(`Could not prepare the ${language} voice: ${errorMessage(error)}`);
       }
@@ -113,7 +112,7 @@ export default function register(bb: BbPluginApi) {
   bb.background.service("recognizer", {
     async start(signal) {
       await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
-      recognizer?.parakeet.stop();
+      recognizer.stop();
     },
   });
 }

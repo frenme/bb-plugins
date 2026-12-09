@@ -3,6 +3,7 @@ import { z } from "zod";
 import { LANGUAGES } from "./languages";
 
 export const REPLY_CHANNEL = "reply";
+export const DOWNLOAD_CHANNEL = "download";
 
 export const rpcContract = defineRpcContract({
   transcribe: {
@@ -19,6 +20,10 @@ export const rpcContract = defineRpcContract({
       })
       .strict(),
     output: z.object({ wav: z.string(), language: z.string().nullable() }),
+  },
+  prepareRecognizer: {
+    input: z.null(),
+    output: z.object({ ready: z.boolean() }),
   },
   prepare: {
     input: z.object({ language: z.enum(LANGUAGES) }).strict(),
