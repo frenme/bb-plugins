@@ -67,3 +67,8 @@ export async function voiceFor(
   if (language === null || language === "en") return overrides.en || english;
   return overrides[language] || (await listVoices()).get(language)?.[0] || english;
 }
+
+// Whether macOS ships a voice for this language (English always has one).
+export async function hasMacVoice(language: string): Promise<boolean> {
+  return language === "en" || (await listVoices()).has(language);
+}

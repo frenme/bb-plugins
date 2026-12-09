@@ -1,7 +1,7 @@
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { Parakeet } from "./src/parakeet";
-import { detectLanguage, voiceFor } from "./src/language";
+import { detectLanguage, hasMacVoice, voiceFor } from "./src/language";
 import { LANGUAGES } from "./src/languages";
 import { hasNeuralVoice, prepareNeural, synthesizeNeural } from "./src/neural";
 import { synthesize } from "./src/speak";
@@ -41,12 +41,13 @@ export default function register(bb: BbPluginApi) {
     engine: {
       type: "select",
       label: "Speech engine",
-      options: ["neural", "macos"],
+      options: ["auto", "macos", "neural"],
       experimental_optionLabels: {
+        auto: "Auto (macOS voice when there is one, else a neural voice)",
+        macos: "macOS voices only",
         neural: "Neural voices (downloaded once, falls back to macOS)",
-        macos: "macOS voices",
       },
-      default: "neural",
+      default: "auto",
     },
     voice: { type: "string", label: "macOS voice for English and unknown languages (macOS name, empty to pick an English one)", default: "" },
     voices: {
@@ -87,9 +88,12 @@ export default function register(bb: BbPluginApi) {
     async speak({ text, language: forced, sample }) {
       const settingsNow = await settings.get();
       const language = forced ?? (await detectLanguage(sample ?? text).catch(() => null));
-      if (settingsNow.engine === "neural" && hasNeuralVoice(language ?? "en")) {
+      const spoken = language ?? "en";
+      const neural =
+        settingsNow.engine === "neural" || (settingsNow.engine === "auto" && !(await hasMacVoice(spoken)));
+      if (neural && hasNeuralVoice(spoken)) {
         try {
-          const wav = await synthesizeNeural(bb.storage.experimental_directory(), language ?? "en", text);
+          const wav = await synthesizeNeural(bb.storage.experimental_directory(), spoken, text);
           return { wav: wav.toString("base64"), language };
         } catch (error) {
           bb.log.warn(`Neural voice failed, using macOS: ${error instanceof Error ? error.message : String(error)}`);
