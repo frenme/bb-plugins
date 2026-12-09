@@ -8,6 +8,7 @@ export type CallDeps = {
   send(text: string): Promise<void>;
   speak(text: string): Promise<string>;
   onLevel(level: number): void;
+  onHeard(text: string): void;
   onState(state: CallState): void;
   onError(message: string): void;
 };
@@ -21,6 +22,9 @@ const END_SILENCE_FRAMES = 35;
 const MIN_SPEECH_FRAMES = 12;
 const MIN_THRESHOLD = 0.015;
 const NOISE_MARGIN = 3;
+// Sounds a recognizer invents from breath or noise; they are not worth sending.
+const FILLER = /^(?:um+|uh+|uhm|hm+|mm+|mhm|ah+|eh+|er+|oh+|äh+|ähm|euh|эм+|э+|ну|ага|угу|хм+|м+|ой|ах|ох)$/u;
+
 const UNFINISHED_WAIT_MS = 2000;
 // A trailing comma, dash or a joining word means the phrase is not finished.
 const UNFINISHED = new RegExp(
@@ -248,7 +252,9 @@ export class Call {
   private async handle(pcm: string): Promise<void> {
     const heard = (await this.deps.transcribe(pcm)).trim();
     if (this.stopped) return;
-    if (!heard) return this.setState("listening");
+    const letters = heard.toLowerCase().replace(/[^\p{L}]+/gu, "");
+    if (!letters || FILLER.test(letters)) return this.setState("listening");
+    this.deps.onHeard(heard);
     clearTimeout(this.pendingTimer);
     this.pending = `${this.pending} ${heard}`.trim();
     if (UNFINISHED.test(this.pending)) {

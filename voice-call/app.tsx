@@ -101,6 +101,7 @@ const BAR_WIDTH = 3;
 const BAR_GAP = 2;
 const BAR_HEIGHT = 28;
 const HISTORY_STEP_MS = 30;
+const HEARD_SHOWN_MS = 3000;
 
 // A scrolling strip of the microphone level: dots in silence, tall bars when you speak.
 function Waveform({ level }: { level: { current: number } }) {
@@ -152,6 +153,9 @@ function CallBar({ threadId }: { threadId: string }) {
   const [error, setError] = useState<string | null>(null);
   const call = useRef<Call | null>(null);
   const level = useRef(0);
+  const [heard, setHeard] = useState<string | null>(null);
+  const heardTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(heardTimer.current), []);
 
   useRealtime("reply", (payload) => {
     const reply = payload as { threadId?: string; text?: string };
@@ -172,6 +176,11 @@ function CallBar({ threadId }: { threadId: string }) {
       onLevel: (value) => {
         level.current = value;
       },
+      onHeard: (text) => {
+        setHeard(text);
+        clearTimeout(heardTimer.current);
+        heardTimer.current = setTimeout(() => setHeard(null), HEARD_SHOWN_MS);
+      },
       onState: setState,
       onError: setError,
     });
@@ -187,6 +196,7 @@ function CallBar({ threadId }: { threadId: string }) {
   }, [threadId, mode]);
 
   const hint = mode === "hold" && state === "listening" ? "Hold Right Option to talk" : null;
+  const text = error ?? heard ?? hint;
 
   return (
     <div role="status" className="flex items-center gap-2 rounded-2xl border border-border bg-card px-3 py-2 text-card-foreground">
@@ -200,9 +210,11 @@ function CallBar({ threadId }: { threadId: string }) {
       >
         <CloseIcon />
       </Button>
-      {error ?? hint ? (
-        <span className={`min-w-0 flex-1 truncate text-sm ${error ? "text-destructive" : "text-muted-foreground"}`}>
-          {error ?? hint}
+      {text ? (
+        <span
+          className={`min-w-0 flex-1 truncate text-sm ${error ? "text-destructive" : heard ? "text-foreground" : "text-muted-foreground"}`}
+        >
+          {text}
         </span>
       ) : (
         <Waveform level={level} />
