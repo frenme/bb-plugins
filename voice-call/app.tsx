@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -52,6 +53,7 @@ const LABEL: Record<CallState, string> = {
 
 const LANGUAGE_KEY = "voice-call:language";
 const PAUSE_KEY = "voice-call:pause";
+const SPEAK_KEY = "voice-call:speak";
 const INTERRUPT_KEY = "voice-call:interrupting";
 const INTERRUPTING: readonly Interrupting[] = ["off", "normal", "sensitive"];
 const PAUSES = [0.5, 0.7, 1, 1.5, 2, 3, 5];
@@ -76,6 +78,14 @@ function savedInterrupting(): Interrupting {
     return INTERRUPTING.find((option) => option === value) ?? "normal";
   } catch {
     return "normal";
+  }
+}
+
+function savedSpeak(): boolean {
+  try {
+    return localStorage.getItem(SPEAK_KEY) !== "off";
+  } catch {
+    return true;
   }
 }
 
@@ -176,6 +186,9 @@ function CallBar({ threadId }: { threadId: string }) {
   const [interrupting, setInterrupting] = useState(savedInterrupting);
   const interruptingRef = useRef(interrupting);
   interruptingRef.current = interrupting;
+  const [speak, setSpeak] = useState(savedSpeak);
+  const speakRef = useRef(speak);
+  speakRef.current = speak;
   const [pause, setPause] = useState(savedPause);
   const pauseRef = useRef(pause);
   pauseRef.current = pause;
@@ -189,7 +202,7 @@ function CallBar({ threadId }: { threadId: string }) {
     // Fetch the neural voice ahead of the first reply: the chosen language, else the interface language.
     const guess = navigator.language.slice(0, 2);
     const wanted = language !== AUTO ? language : isLanguage(guess) ? guess : "en";
-    if (!isLanguage(wanted)) return;
+    if (!speak || !isLanguage(wanted)) return;
     let current = true;
     setPreparing(true);
     rpcRef.current
@@ -199,11 +212,11 @@ function CallBar({ threadId }: { threadId: string }) {
     return () => {
       current = false;
     };
-  }, [language]);
+  }, [language, speak]);
 
   useRealtime("reply", (payload) => {
     const reply = payload as { threadId?: string; text?: string };
-    if (reply.threadId === threadId && reply.text) void call.current?.say(reply.text);
+    if (reply.threadId === threadId && reply.text && speakRef.current) void call.current?.say(reply.text);
   });
 
   useEffect(() => {
@@ -272,6 +285,17 @@ function CallBar({ threadId }: { threadId: string }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="end" className="max-h-80 overflow-y-auto">
+          <DropdownMenuCheckboxItem
+            checked={speak}
+            onCheckedChange={(checked) => {
+              remember(SPEAK_KEY, checked ? "on" : "off");
+              setSpeak(checked);
+              if (!checked) call.current?.interrupt();
+            }}
+          >
+            Read replies aloud
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuSeparator />
           <DropdownMenuLabel>Speech language</DropdownMenuLabel>
           <DropdownMenuRadioGroup
             value={language}
