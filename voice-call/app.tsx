@@ -114,14 +114,6 @@ function CloseIcon() {
   );
 }
 
-function StopIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <rect x="4" y="4" width="16" height="16" rx="4" />
-    </svg>
-  );
-}
-
 function MoreIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -357,17 +349,6 @@ function CallBar({ threadId }: { threadId: string }) {
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
-      <Button
-        type="button"
-        variant="secondary"
-        size="icon"
-        className="size-8 rounded-lg"
-        aria-label="Stop speaking"
-        disabled={state !== "speaking"}
-        onClick={() => call.current?.interrupt()}
-      >
-        <StopIcon />
-      </Button>
     </div>
   );
 }
