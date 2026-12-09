@@ -1,0 +1,24 @@
+{
+  "name": "bb-plugin-fork",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Fork button on assistant messages and in the thread menu.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/frenme/bb-plugins.git",
+    "directory": "fork"
+  },
+  "engines": {
+    "bb": ">=0.51.0",
+    "bbPluginSdk": ">=0.6.177"
+  },
+  "bb": {
+    "name": "Fork",
+    "description": "Fork an assistant reply from its button, or a thread from its menu.",
+    "branding": {
+      "icon": "Fork"
+    },
+    "server": "./server.ts",
+    "app": "./app.tsx"
+  }
+}

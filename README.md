@@ -7,8 +7,11 @@ bb marketplace add git:https://github.com/frenme/bb-plugins.git@main
 bb plugin enable account-pool
 bb plugin install subscriptions@frenme
 bb plugin install add-to-chat@frenme
+bb plugin install fork@frenme
 ```
 
 Subscriptions is a Settings page. It adds, removes, and manages the Claude and Codex subscriptions stored by Account Pooler.
 
 Add to chat binds Command-L to the Add to chat button on a selection in a file open on the right.
+
+Fork adds a Fork button on assistant replies, and a Fork action in the thread menu that forks from the last reply.
