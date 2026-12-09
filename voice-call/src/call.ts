@@ -2,12 +2,20 @@ import { splitForSpeech, toSpeech } from "./text";
 
 export type CallState = "listening" | "hearing" | "thinking" | "speaking";
 export type CallMode = "auto" | "hold";
+export type Interrupting = "off" | "normal" | "sensitive";
+
+// How loud (times the usual threshold) and how long your voice must be to cut a reply short.
+const BARGE_IN: Record<Exclude<Interrupting, "off">, { margin: number; frames: number }> = {
+  normal: { margin: 1.5, frames: 10 },
+  sensitive: { margin: 1.1, frames: 6 },
+};
 
 export type CallDeps = {
   mode: CallMode;
   holdKey: string;
   // Silence after your speech, in milliseconds, before the phrase is sent.
   pauseMs(): number;
+  interrupting(): Interrupting;
   transcribe(pcmBase64: string): Promise<string>;
   send(text: string): Promise<void>;
   // Speak one chunk; `language` is the one detected for the first chunk, null to detect.
@@ -21,11 +29,9 @@ const SAMPLE_RATE = 16_000;
 const FRAME = 320; // 20 ms
 const PRE_ROLL_FRAMES = 15;
 const START_FRAMES = 5;
-const BARGE_IN_FRAMES = 15;
 const FRAME_MS = 20;
 const ECHO_GUARD_MS = 1000;
 const ECHO_MEMORY_MS = 90_000;
-const BARGE_IN_MARGIN = 2.5;
 const MIN_SPEECH_FRAMES = 12;
 const MIN_THRESHOLD = 0.015;
 const NOISE_MARGIN = 3;
@@ -242,8 +248,11 @@ export class Call {
       return;
     }
     const level = rms(samples);
-    // Our own voice leaks into the microphone: while it plays, only a clearly louder voice counts.
-    const margin = this.state === "speaking" ? BARGE_IN_MARGIN : 1;
+    // Our own voice leaks into the microphone: while it plays, only a louder voice counts.
+    const speaking = this.state === "speaking";
+    const interrupting = this.deps.interrupting();
+    const barge = interrupting === "off" ? null : BARGE_IN[interrupting];
+    const margin = speaking ? (barge?.margin ?? Infinity) : 1;
     const loud = level > Math.max(MIN_THRESHOLD, this.floor * NOISE_MARGIN) * margin;
     if (!loud && this.utterance === null) this.floor = this.floor * 0.95 + level * 0.05;
     this.loudRun = loud ? this.loudRun + 1 : 0;
@@ -255,7 +264,7 @@ export class Call {
     if (this.utterance === null) {
       this.pre.push(pcm);
       if (this.pre.length > PRE_ROLL_FRAMES) this.pre.shift();
-      const needed = this.state === "speaking" ? BARGE_IN_FRAMES : START_FRAMES;
+      const needed = speaking ? (barge?.frames ?? Infinity) : START_FRAMES;
       if (this.loudRun >= needed) {
         this.interrupt();
         this.utterance = [...this.pre];

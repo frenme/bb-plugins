@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { LANGUAGES, type Language } from "./src/languages";
 import type { rpcContract } from "./server";
-import { Call, type CallMode, type CallState } from "./src/call";
+import { Call, type CallMode, type CallState, type Interrupting } from "./src/call";
 
 const HOLD_KEY = "AltRight";
 const MODE_KEY = "voice-call:mode";
@@ -52,6 +52,8 @@ const LABEL: Record<CallState, string> = {
 
 const LANGUAGE_KEY = "voice-call:language";
 const PAUSE_KEY = "voice-call:pause";
+const INTERRUPT_KEY = "voice-call:interrupting";
+const INTERRUPTING: readonly Interrupting[] = ["off", "normal", "sensitive"];
 const PAUSES = [0.5, 0.7, 1, 1.5, 2, 3, 5];
 const DEFAULT_PAUSE = 0.7;
 const AUTO = "auto";
@@ -65,6 +67,15 @@ function savedLanguage(): string {
     return value !== null && isLanguage(value) ? value : AUTO;
   } catch {
     return AUTO;
+  }
+}
+
+function savedInterrupting(): Interrupting {
+  try {
+    const value = localStorage.getItem(INTERRUPT_KEY);
+    return INTERRUPTING.find((option) => option === value) ?? "normal";
+  } catch {
+    return "normal";
   }
 }
 
@@ -162,6 +173,9 @@ function CallBar({ threadId }: { threadId: string }) {
   const [language, setLanguage] = useState(savedLanguage);
   const languageRef = useRef(language);
   languageRef.current = language;
+  const [interrupting, setInterrupting] = useState(savedInterrupting);
+  const interruptingRef = useRef(interrupting);
+  interruptingRef.current = interrupting;
   const [pause, setPause] = useState(savedPause);
   const pauseRef = useRef(pause);
   pauseRef.current = pause;
@@ -197,6 +211,7 @@ function CallBar({ threadId }: { threadId: string }) {
       mode,
       holdKey: HOLD_KEY,
       pauseMs: () => pauseRef.current * 1000,
+      interrupting: () => interruptingRef.current,
       transcribe: async (pcm) => (await rpcRef.current.call("transcribe", { pcm })).text,
       send: async (text) => void (await rpcRef.current.call("send", { threadId, text })),
       speak: async (text, detected, sample) => {
@@ -271,6 +286,19 @@ function CallBar({ threadId }: { threadId: string }) {
                 {languageNames.of(code) ?? code}
               </DropdownMenuRadioItem>
             ))}
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>Interrupting the reply</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={interrupting}
+            onValueChange={(value) => {
+              remember(INTERRUPT_KEY, value);
+              setInterrupting(value as Interrupting);
+            }}
+          >
+            <DropdownMenuRadioItem value="off">Off</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="normal">Normal</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="sensitive">Sensitive</DropdownMenuRadioItem>
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
           <DropdownMenuLabel>Recording</DropdownMenuLabel>
