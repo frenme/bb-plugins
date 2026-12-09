@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   definePluginApp,
-  experimental_Icon as Icon,
   useComposer,
   useRealtime,
   useRpc,
@@ -120,6 +119,24 @@ function CallOverlay() {
   return threadId === null ? null : <CallBar key={threadId} threadId={threadId} />;
 }
 
+// Vertical bars of different heights, drawn like the microphone icon: thin round strokes.
+function WaveIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4" />
+    </svg>
+  );
+}
+
 function CallAction() {
   const composer = useComposer();
   const active = useActiveThread();
@@ -146,7 +163,7 @@ function CallAction() {
         cursor: "pointer",
       }}
     >
-      <Icon name="Phone" aria-hidden />
+      <WaveIcon />
     </button>
   );
 }
