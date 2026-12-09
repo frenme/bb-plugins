@@ -1,6 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { DOWNLOAD_CHANNEL, REPLY_CHANNEL, rpcContract } from "./src/contract";
+import { CREATED_CHANNEL, DOWNLOAD_CHANNEL, REPLY_CHANNEL, rpcContract } from "./src/contract";
 import type { Progress } from "./src/downloads";
 import { errorMessage } from "./src/errors";
 import { detectLanguage, hasMacVoice, voiceFor } from "./src/language";
@@ -107,6 +107,14 @@ export default function register(bb: BbPluginApi) {
 
   bb.events.on("thread.idle", ({ thread, lastAssistantText }) => {
     if (lastAssistantText) bb.realtime.publish(REPLY_CHANNEL, { threadId: thread.id, text: lastAssistantText });
+  });
+
+  bb.events.on("thread.created", ({ thread }) => {
+    bb.realtime.publish(CREATED_CHANNEL, {
+      threadId: thread.id,
+      projectId: thread.projectId,
+      isRoot: thread.parentThreadId === null,
+    });
   });
 
   bb.background.service("recognizer", {

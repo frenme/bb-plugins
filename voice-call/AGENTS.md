@@ -5,7 +5,7 @@ Talk to a thread's agent by voice. Everything runs on this Mac: Parakeet recogni
 ## Layout
 
 - `server.ts`: settings, RPC handlers (`transcribe`, `speak`, `prepare`, `prepareRecognizer`, `send`), and the `thread.idle` event that publishes each reply.
-- `app.tsx`: the call button by the microphone and the call bar above the composer.
+- `app.tsx`: the call button by the microphone and the call bar above the composer, in threads and on the new-thread screen. There the first phrase is sent through the composer, and the call moves into the thread it creates (`thread.created` event).
 - `src/contract.ts`: RPC contract shared by the server and the page.
 - `src/call.ts`: the call engine in the page. Voice activity detection, hold key, interrupting, echo guard, chunked playback.
 - `src/ui/`: call bar, menu, waveform, icons.
