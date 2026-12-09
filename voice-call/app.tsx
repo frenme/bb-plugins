@@ -7,6 +7,16 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { LANGUAGES } from "./src/languages";
 import type { rpcContract } from "./server";
 import { Call, type CallMode, type CallState } from "./src/call";
 
@@ -40,11 +50,45 @@ const LABEL: Record<CallState, string> = {
   speaking: "Speaking",
 };
 
+const LANGUAGE_KEY = "voice-call:language";
+const AUTO = "auto";
+const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
+
+function savedLanguage(): string {
+  try {
+    const value = localStorage.getItem(LANGUAGE_KEY);
+    return value !== null && (LANGUAGES as readonly string[]).includes(value) ? value : AUTO;
+  } catch {
+    return AUTO;
+  }
+}
+
+function remember(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // The choice only lasts until reload.
+  }
+}
+
+function MoreIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="5" cy="12" r="1.75" />
+      <circle cx="12" cy="12" r="1.75" />
+      <circle cx="19" cy="12" r="1.75" />
+    </svg>
+  );
+}
+
 function CallBar({ threadId }: { threadId: string }) {
   const rpc = useRpc<typeof rpcContract>();
   const rpcRef = useRef(rpc);
   rpcRef.current = rpc;
   const [mode, setMode] = useState<CallMode>(savedMode);
+  const [language, setLanguage] = useState(savedLanguage);
+  const languageRef = useRef(language);
+  languageRef.current = language;
   const [state, setState] = useState<CallState>("listening");
   const [error, setError] = useState<string | null>(null);
   const call = useRef<Call | null>(null);
@@ -60,7 +104,11 @@ function CallBar({ threadId }: { threadId: string }) {
       holdKey: HOLD_KEY,
       transcribe: async (pcm) => (await rpcRef.current.call("transcribe", { pcm })).text,
       send: async (text) => void (await rpcRef.current.call("send", { threadId, text })),
-      speak: async (text) => (await rpcRef.current.call("speak", { text })).wav,
+      speak: async (text) => {
+        const forced = languageRef.current;
+        const input = forced === AUTO ? { text } : { text, language: forced as (typeof LANGUAGES)[number] };
+        return (await rpcRef.current.call("speak", input)).wav;
+      },
       onState: setState,
       onError: setError,
     });
@@ -75,43 +123,53 @@ function CallBar({ threadId }: { threadId: string }) {
     };
   }, [threadId, mode]);
 
-  const switchMode = () => {
-    const next: CallMode = mode === "auto" ? "hold" : "auto";
-    try {
-      localStorage.setItem(MODE_KEY, next);
-    } catch {
-      // The choice only lasts until reload.
-    }
-    setMode(next);
-  };
-
   return (
     <div
       role="status"
-      style={{
-        position: "fixed",
-        right: 16,
-        bottom: 16,
-        zIndex: 50,
-        display: "flex",
-        gap: 8,
-        alignItems: "center",
-        padding: "8px 12px",
-        borderRadius: 12,
-        border: "1px solid var(--border, #8884)",
-        background: "var(--background, #fff)",
-        color: "var(--foreground, #000)",
-        boxShadow: "0 4px 16px #0003",
-        font: "13px system-ui",
-      }}
+      className="fixed right-4 bottom-4 z-50 flex items-center gap-1 rounded-xl border border-border bg-card py-1 pr-1 pl-3 text-sm text-card-foreground shadow-lg"
     >
-      <span>{error ?? (mode === "hold" && state === "listening" ? "Hold Right Option" : LABEL[state])}</span>
-      <button type="button" onClick={switchMode}>
-        {mode === "auto" ? "Auto" : "Hold key"}
-      </button>
-      <button type="button" onClick={() => setActiveThread(null)}>
+      <span className="pr-1">
+        {error ?? (mode === "hold" && state === "listening" ? "Hold Right Option" : LABEL[state])}
+      </span>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button type="button" variant="ghost" size="icon" className="size-7 rounded-lg" aria-label="Call settings">
+            <MoreIcon />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="end" className="max-h-80 overflow-y-auto">
+          <DropdownMenuLabel>Speech language</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={language}
+            onValueChange={(value) => {
+              remember(LANGUAGE_KEY, value);
+              setLanguage(value);
+            }}
+          >
+            <DropdownMenuRadioItem value={AUTO}>Auto-detect</DropdownMenuRadioItem>
+            {LANGUAGES.map((code) => (
+              <DropdownMenuRadioItem key={code} value={code}>
+                {languageNames.of(code) ?? code}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>Recording</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={mode}
+            onValueChange={(value) => {
+              remember(MODE_KEY, value);
+              setMode(value as CallMode);
+            }}
+          >
+            <DropdownMenuRadioItem value="auto">Send when I pause</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="hold">Hold Right Option to talk</DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Button type="button" variant="ghost" className="h-7 rounded-lg px-2 text-xs" onClick={() => setActiveThread(null)}>
         End
-      </button>
+      </Button>
     </div>
   );
 }

@@ -1,13 +1,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { LANGUAGES } from "./languages";
 
 const run = promisify(execFile);
-
-// The 25 languages Parakeet v3 recognizes.
-export const LANGUAGES = [
-  "bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it",
-  "lv", "lt", "mt", "pl", "pt", "ro", "ru", "sk", "sl", "es", "sv", "uk",
-] as const;
 
 // Apple's language recognizer, limited to those languages.
 const DETECT = `ObjC.import("NaturalLanguage");
