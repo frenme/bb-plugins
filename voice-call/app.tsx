@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import * as Tooltip from "@radix-ui/react-tooltip";
 import {
   definePluginApp,
   useComposer,
@@ -143,28 +144,51 @@ function CallAction() {
   if (composer.scope.kind !== "thread") return null;
   const threadId = composer.scope.threadId;
   const calling = active === threadId;
+  const label = calling ? "End voice call" : "Start voice call";
   return (
-    <button
-      type="button"
-      title={calling ? "End call" : "Voice call"}
-      aria-label={calling ? "End call" : "Voice call"}
-      aria-pressed={calling}
-      onClick={() => setActiveThread(calling ? null : threadId)}
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        width: 32,
-        height: 32,
-        borderRadius: 8,
-        border: "none",
-        background: calling ? "var(--accent, #8883)" : "transparent",
-        color: calling ? "var(--primary, #4ade80)" : "inherit",
-        cursor: "pointer",
-      }}
-    >
-      <WaveIcon />
-    </button>
+    <Tooltip.Provider delayDuration={300}>
+      <Tooltip.Root>
+        <Tooltip.Trigger asChild>
+          <button
+            type="button"
+            aria-label={label}
+            aria-pressed={calling}
+            onClick={() => setActiveThread(calling ? null : threadId)}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 32,
+              height: 32,
+              marginRight: -4,
+              borderRadius: 8,
+              border: "none",
+              background: calling ? "var(--accent, #8883)" : "transparent",
+              color: calling ? "var(--primary, #4ade80)" : "inherit",
+              cursor: "pointer",
+            }}
+          >
+            <WaveIcon />
+          </button>
+        </Tooltip.Trigger>
+        <Tooltip.Portal>
+          <Tooltip.Content
+            side="top"
+            sideOffset={6}
+            style={{
+              zIndex: 100,
+              padding: "6px 12px",
+              borderRadius: 8,
+              background: "var(--foreground, #ddd)",
+              color: "var(--background, #111)",
+              font: "13px system-ui",
+            }}
+          >
+            {label}
+          </Tooltip.Content>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+    </Tooltip.Provider>
   );
 }
 
