@@ -2,9 +2,9 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { installArchive, releaseUrl, runtimeArchive, runtimeProgram, type Archive, type Progress } from "./downloads";
+import { decodeResult, encodeRequest } from "./recognizer-protocol";
 
 const MODEL = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8";
-const SAMPLE_RATE = 16_000;
 const THREADS = "4";
 const START_TIMEOUT_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -26,13 +26,8 @@ const freePort = (): Promise<number> =>
     });
   });
 
-// One request on a fresh connection: float32 audio in, the recognized text out.
+// One request on a fresh connection: audio in, the recognized text out.
 function recognize(port: number, pcm16: Buffer): Promise<string> {
-  const samples = new Float32Array(pcm16.length / 2);
-  for (let i = 0; i < samples.length; i++) samples[i] = pcm16.readInt16LE(i * 2) / 0x8000;
-  const header = Buffer.alloc(8);
-  header.writeInt32LE(SAMPLE_RATE, 0);
-  header.writeInt32LE(samples.byteLength, 4);
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(`ws://127.0.0.1:${port}`);
     const timer = setTimeout(() => fail(new Error("Speech recognition timed out.")), REQUEST_TIMEOUT_MS);
@@ -44,14 +39,14 @@ function recognize(port: number, pcm16: Buffer): Promise<string> {
       finish();
       reject(error);
     };
-    socket.onopen = () => socket.send(Buffer.concat([header, Buffer.from(samples.buffer)]));
+    socket.onopen = () => socket.send(encodeRequest(pcm16));
     socket.onerror = () => fail(new Error("Speech recognition is not running."));
     socket.onmessage = (event) => {
       try {
-        const { text } = JSON.parse(String(event.data)) as { text?: string };
+        const text = decodeResult(String(event.data));
         socket.send("Done");
         finish();
-        resolve((text ?? "").trim());
+        resolve(text);
       } catch (error) {
         fail(error instanceof Error ? error : new Error(String(error)));
       }
@@ -80,10 +75,12 @@ function waitUntilListening(port: number, alive: () => boolean): Promise<void> {
 export class Recognizer {
   private server: ChildProcess | null = null;
   private starting: Promise<number> | null = null;
+  private lastUsed = 0;
 
   constructor(private readonly dir: string) {}
 
   prepare(onProgress?: Progress): Promise<number> {
+    this.lastUsed = Date.now();
     this.starting ??= this.launch(onProgress).catch((error: unknown) => {
       this.starting = null;
       throw error;
@@ -92,7 +89,17 @@ export class Recognizer {
   }
 
   async transcribe(pcm16: Buffer): Promise<string> {
-    return recognize(await this.prepare(), pcm16);
+    this.lastUsed = Date.now();
+    try {
+      return await recognize(await this.prepare(), pcm16);
+    } finally {
+      this.lastUsed = Date.now();
+    }
+  }
+
+  // Free the model's memory when no call has used it for a while.
+  stopIfIdle(idleMs: number): void {
+    if (this.server && Date.now() - this.lastUsed > idleMs) this.stop();
   }
 
   stop(): void {

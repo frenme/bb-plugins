@@ -8,13 +8,14 @@ import {
   toBase64,
   toInt16,
 } from "./audio";
+import { SpeechDetector, type Interrupting } from "./detector";
 import { errorMessage } from "./errors";
 import { isFiller, isUnfinished, normalize } from "./phrases";
 import { splitForSpeech, toSpeech } from "./text";
 
 export type CallState = "listening" | "hearing" | "thinking" | "speaking";
 export type CallMode = "auto" | "hold";
-export type Interrupting = "off" | "normal" | "sensitive";
+export type { Interrupting };
 
 export type CallOptions = { pauseMs: number; interrupting: Interrupting };
 
@@ -32,18 +33,6 @@ export type CallDeps = {
   onError(message: string): void;
 };
 
-// Louder-than-usual factor and duration of your voice needed to cut a reply short.
-const BARGE_IN = {
-  normal: { margin: 1.5, frames: 10 },
-  sensitive: { margin: 1.1, frames: 6 },
-} as const;
-
-const PRE_ROLL_FRAMES = 15;
-const START_FRAMES = 5;
-const MIN_SPEECH_FRAMES = 12;
-const MIN_THRESHOLD = 0.015;
-const NOISE_MARGIN = 3;
-const NOISE_SMOOTHING = 0.95;
 const ECHO_GUARD_MS = 1000;
 const ECHO_MEMORY_MS = 90_000;
 const MIN_ECHO_CHARS = 6;
@@ -56,12 +45,7 @@ export class Call {
   private stopped = false;
 
   private carry = new Float32Array(0);
-  private preRoll: Int16Array[] = [];
-  private utterance: Int16Array[] | null = null;
-  private speechFrames = 0;
-  private silenceFrames = 0;
-  private loudRun = 0;
-  private noiseFloor = 0.005;
+  private readonly detector = new SpeechDetector<Int16Array>();
   private holding = false;
 
   private audio: HTMLAudioElement | null = null;
@@ -173,8 +157,7 @@ export class Call {
     event.preventDefault();
     this.holding = true;
     this.interrupt();
-    this.utterance = [];
-    this.speechFrames = MIN_SPEECH_FRAMES;
+    this.detector.begin();
     this.setState("hearing");
   };
 
@@ -201,58 +184,32 @@ export class Call {
     const pcm = toInt16(samples);
     if (this.deps.mode === "hold") {
       this.deps.onLevel(this.holding ? level : 0);
-      this.utterance?.push(pcm);
+      this.detector.append(pcm);
     } else {
       this.deps.onLevel(level);
       this.listen(pcm, level);
     }
   }
 
-  // Voice activity detection for the automatic mode.
   private listen(pcm: Int16Array, level: number): void {
     const { pauseMs, interrupting } = this.deps.options();
-    const speaking = this.state === "speaking";
-    // Our own voice leaks into the microphone, so while it plays only a louder voice counts.
-    const barge = interrupting === "off" ? null : BARGE_IN[interrupting];
-    const margin = speaking ? (barge?.margin ?? Infinity) : 1;
-    const loud = level > Math.max(MIN_THRESHOLD, this.noiseFloor * NOISE_MARGIN) * margin;
-    this.loudRun = loud ? this.loudRun + 1 : 0;
-
-    if (this.utterance !== null) {
-      this.utterance.push(pcm);
-      if (loud) {
-        this.speechFrames++;
-        this.silenceFrames = 0;
-      } else if (++this.silenceFrames * FRAME_MS >= pauseMs) {
-        this.finishUtterance();
-      }
-      return;
+    const event = this.detector.push(pcm, level, {
+      speaking: this.state === "speaking",
+      guarded: Date.now() < this.guardUntil,
+      pauseFrames: Math.ceil(pauseMs / FRAME_MS),
+      interrupting,
+    });
+    if (event === "started") {
+      this.interrupt();
+      this.setState("hearing");
+    } else if (event === "ended") {
+      this.finishUtterance();
     }
-
-    if (!loud) this.noiseFloor = this.noiseFloor * NOISE_SMOOTHING + level * (1 - NOISE_SMOOTHING);
-    if (!speaking && Date.now() < this.guardUntil) {
-      this.loudRun = 0;
-      return;
-    }
-    this.preRoll.push(pcm);
-    if (this.preRoll.length > PRE_ROLL_FRAMES) this.preRoll.shift();
-    if (this.loudRun < (speaking ? (barge?.frames ?? Infinity) : START_FRAMES)) return;
-    this.interrupt();
-    this.utterance = this.preRoll;
-    this.preRoll = [];
-    this.speechFrames = this.loudRun;
-    this.silenceFrames = 0;
-    this.setState("hearing");
   }
 
   private finishUtterance(): void {
-    const frames = this.utterance;
-    const speech = this.speechFrames;
-    this.utterance = null;
-    this.speechFrames = 0;
-    this.silenceFrames = 0;
-    this.loudRun = 0;
-    if (!frames || speech < MIN_SPEECH_FRAMES) return this.setState("listening");
+    const frames = this.detector.take();
+    if (!frames) return this.setState("listening");
     this.setState("thinking");
     const pcm = toBase64(frames);
     this.queue = this.queue.then(() => this.handle(pcm)).catch((error) => this.deps.onError(errorMessage(error)));
