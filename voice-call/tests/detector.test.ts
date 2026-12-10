@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { MIN_SPEECH_FRAMES, SpeechDetector, type DetectorEvent, type FrameContext } from "../src/detector.ts";
+import { MIN_UTTERANCE_FRAMES, SpeechDetector, type DetectorEvent, type FrameContext } from "../src/detector.ts";
 
 const QUIET = 0.001;
 const LOUD = 0.2;
@@ -77,9 +77,15 @@ test("interrupting can be switched off", () => {
 test("a held key records everything, however quiet", () => {
   const detector = new SpeechDetector<number>();
   detector.begin();
-  for (let i = 0; i < 3; i++) detector.append(i);
-  assert.deepEqual(detector.take()?.frames, [0, 1, 2]);
-  assert.equal(MIN_SPEECH_FRAMES > 3, true);
+  for (let i = 0; i < 20; i++) detector.append(i);
+  assert.deepEqual(detector.take()?.frames, [...Array(20).keys()]);
+  assert.equal(detector.take(), null, "taken once");
+});
+
+test("a tap of the key shorter than Parakeet's minimum is dropped", () => {
+  const detector = new SpeechDetector<number>();
+  detector.begin();
+  for (let i = 0; i < MIN_UTTERANCE_FRAMES - 1; i++) detector.append(i);
   assert.equal(detector.take(), null);
 });
 

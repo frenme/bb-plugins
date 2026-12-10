@@ -1,6 +1,7 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { CREATED_CHANNEL, DOWNLOAD_CHANNEL, REPLY_CHANNEL, rpcContract } from "./src/contract";
+import { CREATED_CHANNEL, DOWNLOAD_CHANNEL, REPLY_CHANNEL } from "./src/channels";
+import { rpcContract } from "./src/contract";
 import type { Progress } from "./src/downloads";
 import { errorMessage } from "./src/errors";
 import { detectLanguage, hasMacVoice, voiceFor } from "./src/language";
@@ -12,6 +13,8 @@ import { SherpaRecognizer } from "./src/sherpa-recognizer";
 import { UltraRecognizer } from "./src/ultra-recognizer";
 
 const RECOGNIZER_IDLE_MS = 10 * 60_000;
+// Parakeet rejects less than 300 ms of 16 kHz 16-bit audio.
+const MIN_AUDIO_BYTES = 16_000 * 2 * 0.3;
 const IDLE_CHECK_MS = 60_000;
 
 const isJsonObject = (value: string): boolean => {
@@ -93,7 +96,9 @@ export default function register(bb: BbPluginApi) {
 
   bb.rpc.register(rpcContract, {
     async transcribe({ pcm }) {
-      return { text: await (await recognizer()).transcribe(Buffer.from(pcm, "base64")) };
+      const audio = Buffer.from(pcm, "base64");
+      if (audio.length < MIN_AUDIO_BYTES) return { text: "" };
+      return { text: await (await recognizer()).transcribe(audio) };
     },
 
     async prepareRecognizer() {

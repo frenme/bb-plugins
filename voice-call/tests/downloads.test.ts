@@ -15,6 +15,11 @@ let requests = 0;
 const files: Record<string, string> = { "/rev/a.json": "{}", "/rev/nested/dir/weight.bin": "weights" };
 const server = createServer((request, response) => {
   requests++;
+  if (request.url === "/stall") {
+    response.writeHead(200, { "content-length": 100 });
+    response.write("partial");
+    return;
+  }
   const file = files[request.url ?? ""];
   const body = file === undefined ? archive : Buffer.from(file);
   response.writeHead(200, { "content-length": body.length });
@@ -33,7 +38,10 @@ before(async () => {
   baseUrl = `http://127.0.0.1:${address.port}`;
 });
 
-after(() => server.close());
+after(() => {
+  server.closeAllConnections();
+  server.close();
+});
 
 const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
@@ -78,5 +86,12 @@ test("installFiles leaves nothing behind when one file is wrong", async () => {
     { path: "nested/dir/weight.bin", size: 7, sha256: "0".repeat(64) },
   ];
   await assert.rejects(installFiles({ baseUrl: `${baseUrl}/rev`, files: list, destination, marker: "a.json", label: "m" }), /Checksum/);
+  assert.equal(existsSync(destination), false);
+});
+
+test("a download that stops sending data gives up instead of hanging", async () => {
+  const destination = join(root, "stalled");
+  const spec = { url: `${baseUrl}/stall`, sha256: "0".repeat(64), destination, marker: "x", label: "m", stallTimeoutMs: 200 };
+  await assert.rejects(installArchive(spec), /stalled/);
   assert.equal(existsSync(destination), false);
 });

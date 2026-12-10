@@ -20,7 +20,11 @@ type Install = {
   destination: string;
   marker: string;
   label: string;
+  // Give up when no data arrives for this long; defaults to a minute.
+  stallTimeoutMs?: number;
 };
+
+const STALL_TIMEOUT_MS = 60_000;
 
 export type Archive = Install & { url: string; sha256: string };
 
@@ -46,9 +50,41 @@ export const exists = (path: string) => access(path).then(() => true, () => fals
 
 // Download to a temporary file, check its sha256, then move it into place.
 // `onBytes` gets each chunk's size and the response's total size, 0 when unknown.
-async function download(url: string, sha256: string, target: string, onBytes: (count: number, total: number) => void) {
+async function download(
+  url: string,
+  sha256: string,
+  target: string,
+  stallTimeoutMs: number,
+  onBytes: (count: number, total: number) => void,
+) {
   await mkdir(dirname(target), { recursive: true });
-  const response = await fetch(url);
+  const controller = new AbortController();
+  let stall = setTimeout(() => controller.abort(), stallTimeoutMs);
+  const keepAlive = () => {
+    clearTimeout(stall);
+    stall = setTimeout(() => controller.abort(), stallTimeoutMs);
+  };
+  try {
+    await fetchTo(url, sha256, target, controller.signal, (count, total) => {
+      keepAlive();
+      onBytes(count, total);
+    });
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error(`Download stalled: ${url}`);
+    throw error;
+  } finally {
+    clearTimeout(stall);
+  }
+}
+
+async function fetchTo(
+  url: string,
+  sha256: string,
+  target: string,
+  signal: AbortSignal,
+  onBytes: (count: number, total: number) => void,
+) {
+  const response = await fetch(url, { signal });
   if (!response.ok || !response.body) throw new Error(`Download failed (${response.status}): ${url}`);
   const total = Number(response.headers.get("content-length")) || 0;
   const hash = createHash("sha256");
@@ -96,7 +132,7 @@ export function installArchive(archive: Archive, onProgress?: Progress): Promise
   return install(archive, async (filled) => {
     const file = `${filled}.tar`;
     let received = 0;
-    await download(archive.url, archive.sha256, file, (count, total) => {
+    await download(archive.url, archive.sha256, file, archive.stallTimeoutMs ?? STALL_TIMEOUT_MS, (count, total) => {
       received += count;
       if (total > 0) onProgress?.(archive.label, Math.min(1, received / total));
     });
@@ -109,7 +145,8 @@ export function installFiles(set: FileSet, onProgress?: Progress): Promise<void>
     const total = set.files.reduce((sum, file) => sum + file.size, 0);
     let received = 0;
     for (const file of set.files) {
-      await download(`${set.baseUrl}/${file.path}`, file.sha256, join(filled, file.path), (count) => {
+      const target = join(filled, file.path);
+      await download(`${set.baseUrl}/${file.path}`, file.sha256, target, set.stallTimeoutMs ?? STALL_TIMEOUT_MS, (count) => {
         received += count;
         onProgress?.(set.label, Math.min(1, received / total));
       });

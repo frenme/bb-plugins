@@ -20,6 +20,8 @@ const BARGE_IN = {
 const PRE_ROLL_FRAMES = 15;
 const START_FRAMES = 5;
 export const MIN_SPEECH_FRAMES = 12;
+// Parakeet needs at least 300 ms of audio.
+export const MIN_UTTERANCE_FRAMES = 15;
 const MIN_THRESHOLD = 0.015;
 const NOISE_MARGIN = 3;
 const NOISE_SMOOTHING = 0.95;
@@ -103,6 +105,6 @@ export class SpeechDetector<Frame> {
     this.speechFrames = 0;
     this.silenceFrames = 0;
     this.loudRun = 0;
-    return frames && speech >= MIN_SPEECH_FRAMES ? { frames, speech } : null;
+    return frames && speech >= MIN_SPEECH_FRAMES && frames.length >= MIN_UTTERANCE_FRAMES ? { frames, speech } : null;
   }
 }

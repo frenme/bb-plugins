@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.1
+
+- Fixed: ending a call while it was still opening the microphone left the microphone on.
+- Fixed: a call started on the new-thread screen could end instead of moving into its thread when the thread appeared after the screen changed.
+- Fixed: one failed request left its error in place of the waveform for the rest of the call; such errors now clear after a few seconds.
+- Fixed: a tap of Right Option shorter than 300 ms showed an error; it is now ignored.
+- Fixed: Right Option held while the window lost focus kept recording.
+- Fixed: a reply started playing while you were talking; it now waits until you finish.
+- Fixed: an empty recognition result left the call in the thinking state.
+- Fixed: switching the recognizer while Parakeet v3 was starting left its process running.
+- Fixed: a download that stopped sending data hung forever; it now gives up after a minute.
+- Fixed: list items were read as one run-on sentence, and a reply chunk starting with a dash broke neural voices.
+- The waveform follows the width of the window.
+- The page bundle no longer includes the RPC schemas: 52 KB instead of 246 KB.
+
 ## 0.4.0
 
 - Speech recognition runs Parakeet Ultra on the Neural Engine on Apple silicon with macOS 14+: about 50 ms per phrase instead of 200 to 700 ms, about 130 MB of memory instead of 640 MB, and fewer errors (FLEURS word error rate 11.7 % instead of 14.8 %, as measured by FluidInference). Other Macs keep Parakeet v3; the `recognizer` setting picks one by hand.

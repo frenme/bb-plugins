@@ -40,6 +40,7 @@ const ECHO_GUARD_MS = 1000;
 const ECHO_MEMORY_MS = 90_000;
 const MIN_ECHO_CHARS = 6;
 const UNFINISHED_WAIT_MS = 2000;
+const WAIT_STEP_MS = 100;
 
 export class Call {
   private context: AudioContext | null = null;
@@ -72,6 +73,8 @@ export class Call {
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
+    // The call may have ended while the microphone was opening.
+    if (this.stopped) return this.release();
     this.context = new AudioContext({ sampleRate: SAMPLE_RATE });
     const url = URL.createObjectURL(new Blob([WORKLET_SOURCE], { type: "text/javascript" }));
     try {
@@ -79,12 +82,14 @@ export class Call {
     } finally {
       URL.revokeObjectURL(url);
     }
+    if (this.stopped) return this.release();
     const tap = new AudioWorkletNode(this.context, WORKLET_NAME);
     tap.port.onmessage = (event: MessageEvent<Float32Array>) => this.feed(event.data);
     this.context.createMediaStreamSource(this.stream).connect(tap);
     if (this.deps.mode === "hold") {
       window.addEventListener("keydown", this.onKeyDown, true);
       window.addEventListener("keyup", this.onKeyUp, true);
+      window.addEventListener("blur", this.onBlur);
     }
     this.setState("listening");
   }
@@ -94,9 +99,16 @@ export class Call {
     clearTimeout(this.pendingTimer);
     window.removeEventListener("keydown", this.onKeyDown, true);
     window.removeEventListener("keyup", this.onKeyUp, true);
+    window.removeEventListener("blur", this.onBlur);
     this.stopPlayback();
+    this.release();
+  }
+
+  private release(): void {
     this.stream?.getTracks().forEach((track) => track.stop());
+    this.stream = null;
     void this.context?.close();
+    this.context = null;
   }
 
   // Silence the reply that is playing, if any.
@@ -123,6 +135,8 @@ export class Call {
         if (!live()) return;
         if (index === 0) language = made.language;
         if (next !== undefined) upcoming = this.deps.speak(next, language, sample);
+        await this.untilQuiet(live);
+        if (!live()) return;
         this.setState("speaking");
         await this.play(made.wav);
         if (!live()) return;
@@ -133,6 +147,13 @@ export class Call {
       if (live()) this.setState("listening");
     } finally {
       if (live()) this.guardUntil = Date.now() + ECHO_GUARD_MS;
+    }
+  }
+
+  // A reply waits while you are talking instead of starting over you.
+  private async untilQuiet(live: () => boolean): Promise<void> {
+    while (live() && (this.holding || this.detector.hearing)) {
+      await new Promise((resolve) => setTimeout(resolve, WAIT_STEP_MS));
     }
   }
 
@@ -172,6 +193,13 @@ export class Call {
   private onKeyUp = (event: KeyboardEvent): void => {
     if (event.code !== this.deps.holdKey || !this.holding) return;
     event.preventDefault();
+    this.holding = false;
+    this.finishUtterance();
+  };
+
+  // The key-up never arrives once the window loses focus, so recording ends here.
+  private onBlur = (): void => {
+    if (!this.holding) return;
     this.holding = false;
     this.finishUtterance();
   };
@@ -232,7 +260,7 @@ export class Call {
   private async handle(transcript: Promise<string>): Promise<void> {
     const heard = (await transcript).trim();
     if (this.stopped) return;
-    if (isFiller(heard) || this.isEcho(heard)) return this.setState("listening");
+    if (!normalize(heard) || isFiller(heard) || this.isEcho(heard)) return this.setState("listening");
     clearTimeout(this.pendingTimer);
     this.pending = `${this.pending} ${heard}`.trim();
     if (isUnfinished(this.pending)) {

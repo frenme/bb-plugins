@@ -6,7 +6,8 @@ Talk to a thread's agent by voice. Everything runs on this Mac. Parakeet Ultra r
 
 - `server.ts`: settings, RPC handlers (`transcribe`, `speak`, `prepare`, `prepareRecognizer`, `send`), and the `thread.idle` event that publishes each reply.
 - `app.tsx`: the call button by the microphone and the call bar above the composer, in threads and on the new-thread screen. There the first phrase is sent through the composer, and the call moves into the thread it creates (`thread.created` event).
-- `src/contract.ts`: RPC contract shared by the server and the page.
+- `src/contract.ts`: RPC contract. The page imports only its type; realtime channel names are in `src/channels.ts`.
+- `src/active-call.ts`: which thread has the call, and moving a call from the new-thread screen into the thread it creates (listened for in `app.tsx`, always mounted).
 - `src/call.ts`: the call engine in the page: microphone, hold key, echo guard, chunked playback.
 - `src/detector.ts`: where speech starts and ends, and when it may interrupt a reply.
 - `src/early-transcript.ts`: a transcript started 250 ms into a pause, used only if no speech followed. Parakeet is an offline model, so this stands in for streaming.
