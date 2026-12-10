@@ -18,3 +18,7 @@ Add to chat binds Command-L to the Add to chat button on a selection in a file o
 Fork adds a Fork button on assistant replies, and a Fork action in the thread menu that forks from the last reply.
 
 Voice call adds a Call button to the thread header. It recognizes your speech with Parakeet and reads replies with a macOS voice, all on this Mac.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

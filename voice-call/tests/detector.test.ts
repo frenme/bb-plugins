@@ -14,7 +14,7 @@ function run(detector: SpeechDetector<number>, levels: number[], context: FrameC
   levels.forEach((level, index) => {
     const event = detector.push(index, level, context);
     if (event) events.push([index, event]);
-    if (event === "ended") taken = detector.take();
+    if (event === "ended") taken = detector.take()?.frames ?? null;
   });
   return events;
 }
@@ -78,7 +78,29 @@ test("a held key records everything, however quiet", () => {
   const detector = new SpeechDetector<number>();
   detector.begin();
   for (let i = 0; i < 3; i++) detector.append(i);
-  assert.deepEqual(detector.take(), [0, 1, 2]);
+  assert.deepEqual(detector.take()?.frames, [0, 1, 2]);
   assert.equal(MIN_SPEECH_FRAMES > 3, true);
   assert.equal(detector.take(), null);
+});
+
+test("peek, speech and silence describe the utterance in progress", () => {
+  const detector = new SpeechDetector<number>();
+  run(detector, [...repeat(QUIET, 20), ...repeat(LOUD, 30), ...repeat(QUIET, 4)]);
+  assert.equal(detector.silence, 4);
+  const speech = detector.speech;
+  assert.ok(speech >= 30);
+  const snapshot = detector.peek();
+  assert.ok(snapshot && snapshot.at(-1) === 53);
+  detector.push(54, QUIET, listening);
+  assert.equal(detector.speech, speech, "silence adds no speech");
+  detector.push(55, LOUD, listening);
+  assert.equal(detector.silence, 0);
+  assert.equal(detector.speech, speech + 1);
+});
+
+test("peek returns nothing before there is enough speech", () => {
+  const detector = new SpeechDetector<number>();
+  assert.equal(detector.peek(), null);
+  run(detector, [...repeat(QUIET, 20), ...repeat(LOUD, 6)]);
+  assert.equal(detector.peek(), null);
 });
