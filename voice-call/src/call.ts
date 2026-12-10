@@ -9,6 +9,7 @@ import {
   toInt16,
 } from "./audio";
 import { SpeechDetector, type Interrupting } from "./detector";
+import { EarlyTranscript } from "./early-transcript";
 import { errorMessage } from "./errors";
 import { isFiller, isUnfinished, normalize } from "./phrases";
 import { splitForSpeech, toSpeech } from "./text";
@@ -33,6 +34,8 @@ export type CallDeps = {
   onError(message: string): void;
 };
 
+// Quiet time after which the words so far are transcribed, before the pause ends.
+const EARLY_TRANSCRIPT_MS = 250;
 const ECHO_GUARD_MS = 1000;
 const ECHO_MEMORY_MS = 90_000;
 const MIN_ECHO_CHARS = 6;
@@ -46,6 +49,7 @@ export class Call {
 
   private carry = new Float32Array(0);
   private readonly detector = new SpeechDetector<Int16Array>();
+  private readonly early = new EarlyTranscript();
   private holding = false;
 
   private audio: HTMLAudioElement | null = null;
@@ -204,19 +208,25 @@ export class Call {
       this.setState("hearing");
     } else if (event === "ended") {
       this.finishUtterance();
+    } else if (this.detector.silence === Math.ceil(EARLY_TRANSCRIPT_MS / FRAME_MS)) {
+      const frames = this.detector.peek();
+      if (frames) this.early.start(this.detector.speech, () => this.deps.transcribe(toBase64(frames)));
     }
   }
 
   private finishUtterance(): void {
-    const frames = this.detector.take();
-    if (!frames) return this.setState("listening");
+    const utterance = this.detector.take();
+    const early = utterance ? this.early.take(utterance.speech) : null;
+    this.early.clear();
+    if (!utterance) return this.setState("listening");
     this.setState("thinking");
-    const pcm = toBase64(frames);
-    this.queue = this.queue.then(() => this.handle(pcm)).catch((error) => this.deps.onError(errorMessage(error)));
+    const heard = early ?? this.deps.transcribe(toBase64(utterance.frames));
+    heard.catch(() => undefined);
+    this.queue = this.queue.then(() => this.handle(heard)).catch((error) => this.deps.onError(errorMessage(error)));
   }
 
-  private async handle(pcm: string): Promise<void> {
-    const heard = (await this.deps.transcribe(pcm)).trim();
+  private async handle(transcript: Promise<string>): Promise<void> {
+    const heard = (await transcript).trim();
     if (this.stopped) return;
     if (isFiller(heard) || this.isEcho(heard)) return this.setState("listening");
     clearTimeout(this.pendingTimer);

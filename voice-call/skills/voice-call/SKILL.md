@@ -9,7 +9,7 @@ Voice call lets the user talk to a thread's agent. The wave button next to the c
 
 ## What runs where
 
-- Recognition: NVIDIA Parakeet TDT 0.6B v3 (25 European languages) behind sherpa-onnx's WebSocket server, started on the first call and stopped after 10 idle minutes.
+- Recognition: NVIDIA Parakeet TDT 0.6B v3 (25 European languages) behind sherpa-onnx's WebSocket server, started on the first call and stopped after 10 idle minutes. Recognition starts 250 ms into a pause, so the text is ready when the pause before sending ends.
 - Speech: a macOS voice when the language has one, otherwise a Piper neural voice. Enhanced and Premium macOS voices are preferred when installed.
 - Downloads go to `<bb data dir>/plugins/voice-call/files`: the sherpa-onnx runtime (43 MB), the Parakeet model (465 MB) and neural voices (20–35 MB each). Each is checked against a pinned sha256. Audio never leaves the machine.
 

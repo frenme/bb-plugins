@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- Early transcription: a quarter second into a pause, the words so far are already being recognized, so the text is usually ready when the pause ends. More speech after that discards the early result.
+- MIT license.
+
 ## 0.2.0
 
 - Parakeet is unloaded after 10 minutes without a call, freeing about 640 MB of memory.

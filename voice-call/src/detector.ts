@@ -38,6 +38,21 @@ export class SpeechDetector<Frame> {
     return this.utterance !== null;
   }
 
+  // Frames of speech heard in the current utterance.
+  get speech(): number {
+    return this.speechFrames;
+  }
+
+  // Quiet frames since the last speech in the current utterance.
+  get silence(): number {
+    return this.silenceFrames;
+  }
+
+  // The utterance so far, if it is long enough to be speech.
+  peek(): Frame[] | null {
+    return this.utterance && this.speechFrames >= MIN_SPEECH_FRAMES ? [...this.utterance] : null;
+  }
+
   push(frame: Frame, level: number, context: FrameContext): DetectorEvent {
     const barge = context.interrupting === "off" ? null : BARGE_IN[context.interrupting];
     const margin = context.speaking ? (barge?.margin ?? Infinity) : 1;
@@ -80,14 +95,14 @@ export class SpeechDetector<Frame> {
     this.utterance?.push(frame);
   }
 
-  // The finished utterance, or null when it was too short to be speech.
-  take(): Frame[] | null {
+  // The finished utterance and its speech frame count, or null when it was too short to be speech.
+  take(): { frames: Frame[]; speech: number } | null {
     const frames = this.utterance;
     const speech = this.speechFrames;
     this.utterance = null;
     this.speechFrames = 0;
     this.silenceFrames = 0;
     this.loudRun = 0;
-    return frames && speech >= MIN_SPEECH_FRAMES ? frames : null;
+    return frames && speech >= MIN_SPEECH_FRAMES ? { frames, speech } : null;
   }
 }
