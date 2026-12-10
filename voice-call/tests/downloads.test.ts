@@ -6,16 +6,19 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { installArchive } from "../src/downloads.ts";
+import { installArchive, installFiles } from "../src/downloads.ts";
 
 const root = mkdtempSync(join(tmpdir(), "voice-call-test-"));
 let archive: Buffer;
 let baseUrl = "";
 let requests = 0;
-const server = createServer((_request, response) => {
+const files: Record<string, string> = { "/rev/a.json": "{}", "/rev/nested/dir/weight.bin": "weights" };
+const server = createServer((request, response) => {
   requests++;
-  response.writeHead(200, { "content-length": archive.length });
-  response.end(archive);
+  const file = files[request.url ?? ""];
+  const body = file === undefined ? archive : Buffer.from(file);
+  response.writeHead(200, { "content-length": body.length });
+  response.end(body);
 });
 
 before(async () => {
@@ -50,5 +53,30 @@ test("installArchive rejects a checksum mismatch and leaves nothing behind", asy
   const destination = join(root, "tampered");
   const spec = { url: `${baseUrl}/model`, sha256: "0".repeat(64), destination, marker: "tokens.txt", label: "model" };
   await assert.rejects(installArchive(spec), /Checksum mismatch/);
+  assert.equal(existsSync(destination), false);
+});
+
+test("installFiles fetches every checked file into its own path", async () => {
+  const destination = join(root, "model-files");
+  const progress: number[] = [];
+  const list = Object.entries(files).map(([url, body]) => ({
+    path: url.replace("/rev/", ""),
+    size: body.length,
+    sha256: sha256(Buffer.from(body)),
+  }));
+  await installFiles({ baseUrl: `${baseUrl}/rev`, files: list, destination, marker: "a.json", label: "model" }, (_l, f) =>
+    progress.push(f),
+  );
+  assert.equal(readFileSync(join(destination, "nested/dir/weight.bin"), "utf8"), "weights");
+  assert.equal(progress.at(-1), 1);
+});
+
+test("installFiles leaves nothing behind when one file is wrong", async () => {
+  const destination = join(root, "bad-files");
+  const list = [
+    { path: "a.json", size: 2, sha256: sha256(Buffer.from("{}")) },
+    { path: "nested/dir/weight.bin", size: 7, sha256: "0".repeat(64) },
+  ];
+  await assert.rejects(installFiles({ baseUrl: `${baseUrl}/rev`, files: list, destination, marker: "a.json", label: "m" }), /Checksum/);
   assert.equal(existsSync(destination), false);
 });

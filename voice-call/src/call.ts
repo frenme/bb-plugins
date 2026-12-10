@@ -62,7 +62,11 @@ export class Call {
   private pendingTimer: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<void> = Promise.resolve();
 
-  constructor(private readonly deps: CallDeps) {}
+  private readonly deps: CallDeps;
+
+  constructor(deps: CallDeps) {
+    this.deps = deps;
+  }
 
   async start(): Promise<void> {
     this.stream = await navigator.mediaDevices.getUserMedia({

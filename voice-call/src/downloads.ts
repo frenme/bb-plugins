@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { access, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
@@ -13,20 +13,25 @@ const run = promisify(execFile);
 const SHERPA = "v1.13.8";
 const RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download";
 
-export type Archive = {
-  url: string;
-  sha256: string;
-  // Folder to unpack into, and a file inside it that proves it is complete.
+export type Progress = (label: string, fraction: number) => void;
+
+type Install = {
+  // Folder to fill, and a file inside it that proves it is complete.
   destination: string;
   marker: string;
   label: string;
 };
 
-export type Progress = (label: string, fraction: number) => void;
+export type Archive = Install & { url: string; sha256: string };
+
+export type FileSet = Install & {
+  baseUrl: string;
+  files: readonly { path: string; size: number; sha256: string }[];
+};
 
 export const releaseUrl = (tag: string, name: string): string => `${RELEASES}/${tag}/${name}.tar.bz2`;
 
-// The sherpa-onnx programs for speech recognition and synthesis.
+// The sherpa-onnx programs for neural voices and the Parakeet v3 fallback.
 export const runtimeArchive = (dir: string): Archive => ({
   url: releaseUrl(SHERPA, `sherpa-onnx-${SHERPA}-osx-universal2-shared`),
   sha256: "2249f97f10df7d828af1b0d10e3d1eeaa2198b60b9a999a7ed853c150181ccfd",
@@ -37,52 +42,77 @@ export const runtimeArchive = (dir: string): Archive => ({
 
 export const runtimeProgram = (dir: string, name: string): string => join(dir, "runtime", "bin", name);
 
-const exists = (path: string) => access(path).then(() => true, () => false);
+export const exists = (path: string) => access(path).then(() => true, () => false);
 
 // Download to a temporary file, check its sha256, then move it into place.
-async function download(url: string, sha256: string, target: string, onFraction: (fraction: number) => void) {
+// `onBytes` gets each chunk's size and the response's total size, 0 when unknown.
+async function download(url: string, sha256: string, target: string, onBytes: (count: number, total: number) => void) {
+  await mkdir(dirname(target), { recursive: true });
   const response = await fetch(url);
   if (!response.ok || !response.body) throw new Error(`Download failed (${response.status}): ${url}`);
   const total = Number(response.headers.get("content-length")) || 0;
   const hash = createHash("sha256");
   const partial = `${target}.${randomUUID()}.part`;
-  let received = 0;
   const body = Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]);
   body.on("data", (chunk: Buffer) => {
     hash.update(chunk);
-    received += chunk.length;
-    if (total > 0) onFraction(received / total);
+    onBytes(chunk.length, total);
   });
-  await pipeline(body, createWriteStream(partial));
-  if (hash.digest("hex") !== sha256) {
+  try {
+    await pipeline(body, createWriteStream(partial));
+    if (hash.digest("hex") !== sha256) throw new Error(`Checksum mismatch: ${url}`);
+    await rename(partial, target);
+  } finally {
     await rm(partial, { force: true });
-    throw new Error(`Checksum mismatch: ${url}`);
   }
-  await rename(partial, target);
 }
 
-// Unpack an archive once; callers asking for the same folder share one download.
+// Fill a folder once, in a scratch folder first so a failure leaves nothing half-made.
+// Callers asking for the same folder share one job.
 const inFlight = new Map<string, Promise<void>>();
 
-export function installArchive(archive: Archive, onProgress?: Progress): Promise<void> {
-  const existing = inFlight.get(archive.destination);
+function install(spec: Install, fill: (scratch: string) => Promise<void>): Promise<void> {
+  const existing = inFlight.get(spec.destination);
   if (existing) return existing;
   const job = (async () => {
-    if (await exists(join(archive.destination, archive.marker))) return;
+    if (await exists(join(spec.destination, spec.marker))) return;
     const scratch = await mkdtemp(join(tmpdir(), "voice-call-dl-"));
     try {
-      const file = join(scratch, "archive.tar.bz2");
-      await download(archive.url, archive.sha256, file, (fraction) => onProgress?.(archive.label, fraction));
-      const unpacked = join(scratch, "unpacked");
-      await mkdir(unpacked);
-      await run("/usr/bin/tar", ["-xjf", file, "-C", unpacked, "--strip-components=1"]);
-      await rm(archive.destination, { recursive: true, force: true });
-      await mkdir(join(archive.destination, ".."), { recursive: true });
-      await rename(unpacked, archive.destination);
+      const filled = join(scratch, "filled");
+      await mkdir(filled);
+      await fill(filled);
+      await rm(spec.destination, { recursive: true, force: true });
+      await mkdir(dirname(spec.destination), { recursive: true });
+      await rename(filled, spec.destination);
     } finally {
       await rm(scratch, { recursive: true, force: true });
     }
-  })().finally(() => inFlight.delete(archive.destination));
-  inFlight.set(archive.destination, job);
+  })().finally(() => inFlight.delete(spec.destination));
+  inFlight.set(spec.destination, job);
   return job;
+}
+
+export function installArchive(archive: Archive, onProgress?: Progress): Promise<void> {
+  return install(archive, async (filled) => {
+    const file = `${filled}.tar`;
+    let received = 0;
+    await download(archive.url, archive.sha256, file, (count, total) => {
+      received += count;
+      if (total > 0) onProgress?.(archive.label, Math.min(1, received / total));
+    });
+    await run("/usr/bin/tar", ["-xf", file, "-C", filled, "--strip-components=1"]);
+  });
+}
+
+export function installFiles(set: FileSet, onProgress?: Progress): Promise<void> {
+  return install(set, async (filled) => {
+    const total = set.files.reduce((sum, file) => sum + file.size, 0);
+    let received = 0;
+    for (const file of set.files) {
+      await download(`${set.baseUrl}/${file.path}`, file.sha256, join(filled, file.path), (count) => {
+        received += count;
+        onProgress?.(set.label, Math.min(1, received / total));
+      });
+    }
+  });
 }

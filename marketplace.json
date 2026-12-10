@@ -109,7 +109,7 @@
           "subdir": "voice-call"
         }
       },
-      "overview": "Press the wave button by the microphone and talk. Your speech is recognized on this Mac with Parakeet in 25 languages, sent to the thread, and the agent's reply is read back with a macOS or neural voice. Nothing leaves the machine.\n\nTwo modes: send when you pause, or hold Right Option. Talk over a reply to interrupt it. The first call downloads about 500 MB of speech models."
+      "overview": "Press the wave button by the microphone and talk. Your speech is recognized on this Mac with Parakeet Ultra on the Neural Engine in 25 languages, sent to the thread, and the agent's reply is read back with a macOS or neural voice. Nothing leaves the machine.\n\nTwo modes: send when you pause, or hold Right Option. Talk over a reply to interrupt it. The first call downloads about 630 MB of speech models."
     }
   ]
 }

@@ -6,7 +6,10 @@ import { errorMessage } from "./src/errors";
 import { detectLanguage, hasMacVoice, voiceFor } from "./src/language";
 import { synthesize } from "./src/macos-speech";
 import { hasNeuralVoice, prepareNeural, synthesizeNeural } from "./src/neural";
-import { Recognizer } from "./src/recognizer";
+import { resolveRecognizer, type Recognizer, type RecognizerChoice } from "./src/recognizer";
+import { removeUnusedFolders } from "./src/cleanup";
+import { SherpaRecognizer } from "./src/sherpa-recognizer";
+import { UltraRecognizer } from "./src/ultra-recognizer";
 
 const RECOGNIZER_IDLE_MS = 10 * 60_000;
 const IDLE_CHECK_MS = 60_000;
@@ -24,6 +27,17 @@ export default function register(bb: BbPluginApi) {
   if (process.platform !== "darwin") bb.status.needsConfiguration("Voice call needs macOS.");
 
   const settings = bb.settings.define({
+    recognizer: {
+      type: "select",
+      label: "Speech recognition",
+      options: ["auto", "ultra", "v3"],
+      experimental_optionLabels: {
+        auto: "Auto (Parakeet Ultra on Apple silicon with macOS 14+, else Parakeet v3)",
+        ultra: "Parakeet Ultra on the Neural Engine",
+        v3: "Parakeet v3 on the CPU",
+      },
+      default: "auto",
+    },
     engine: {
       type: "select",
       label: "Speech engine",
@@ -50,7 +64,16 @@ export default function register(bb: BbPluginApi) {
   });
 
   const filesDir = () => bb.storage.experimental_directory();
-  const recognizer = new Recognizer(filesDir());
+
+  let active: { kind: "ultra" | "v3"; recognizer: Recognizer } | null = null;
+  const recognizer = async (): Promise<Recognizer> => {
+    const kind = resolveRecognizer((await settings.get()).recognizer as RecognizerChoice);
+    if (active?.kind !== kind) {
+      active?.recognizer.stop();
+      active = { kind, recognizer: kind === "ultra" ? new UltraRecognizer(filesDir()) : new SherpaRecognizer(filesDir()) };
+    }
+    return active.recognizer;
+  };
 
   // Tell the page how far a download has come, at most once per percent.
   const lastPercent = new Map<string, number>();
@@ -61,22 +84,33 @@ export default function register(bb: BbPluginApi) {
     bb.realtime.publish(DOWNLOAD_CHANNEL, { label, percent });
   };
 
+  // Whether replies in this language are read by a downloaded neural voice.
+  const usesNeuralVoice = async (language: string): Promise<boolean> => {
+    const { engine } = await settings.get();
+    const wanted = engine === "neural" || (engine === "auto" && !(await hasMacVoice(language)));
+    return wanted && hasNeuralVoice(language);
+  };
+
   bb.rpc.register(rpcContract, {
     async transcribe({ pcm }) {
-      return { text: await recognizer.transcribe(Buffer.from(pcm, "base64")) };
+      return { text: await (await recognizer()).transcribe(Buffer.from(pcm, "base64")) };
     },
 
     async prepareRecognizer() {
-      await recognizer.prepare(reportProgress);
+      const current = await recognizer();
+      await current.prepare(reportProgress);
+      // Models of the other recognizer, or of older versions, are no longer needed.
+      await removeUnusedFolders(filesDir(), ["models", "bin"], current.folders).catch((error: unknown) => {
+        bb.log.warn(`Could not remove unused models: ${errorMessage(error)}`);
+      });
       return { ready: true };
     },
 
     async speak({ text, language: forced, sample }) {
-      const { engine, voice, voices } = await settings.get();
+      const { voice, voices } = await settings.get();
       const language = forced ?? (await detectLanguage(sample ?? text).catch(() => null));
       const spoken = language ?? "en";
-      const neural = engine === "neural" || (engine === "auto" && !(await hasMacVoice(spoken)));
-      if (neural && hasNeuralVoice(spoken)) {
+      if (await usesNeuralVoice(spoken)) {
         try {
           const wav = await synthesizeNeural(filesDir(), spoken, text);
           return { wav: wav.toString("base64"), language };
@@ -89,7 +123,7 @@ export default function register(bb: BbPluginApi) {
     },
 
     async prepare({ language }) {
-      if (!hasNeuralVoice(language)) return { ready: false };
+      if (!(await usesNeuralVoice(language))) return { ready: false };
       try {
         await prepareNeural(filesDir(), language, reportProgress);
       } catch (error) {
@@ -122,10 +156,10 @@ export default function register(bb: BbPluginApi) {
 
   bb.background.service("recognizer", {
     async start(signal) {
-      const idleCheck = setInterval(() => recognizer.stopIfIdle(RECOGNIZER_IDLE_MS), IDLE_CHECK_MS);
+      const idleCheck = setInterval(() => active?.recognizer.stopIfIdle(RECOGNIZER_IDLE_MS), IDLE_CHECK_MS);
       await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
       clearInterval(idleCheck);
-      recognizer.stop();
+      active?.recognizer.stop();
     },
   });
 }
