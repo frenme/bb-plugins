@@ -1,0 +1,47 @@
+name: voice-call-asr
+
+on:
+  pull_request:
+    paths: ["voice-call/native/ultra/**", ".github/workflows/voice-call-asr.yml"]
+  push:
+    tags: ["voice-call-asr/v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26
+    env:
+      PACKAGE: voice-call/native/ultra
+      ASSET: voice-call-asr-macos-arm64.tar.gz
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: swift build -c release --arch arm64 --package-path "$PACKAGE"
+      - name: Package
+        run: |
+          mkdir -p dist/voice-call-asr
+          cp "$PACKAGE/.build/arm64-apple-macosx/release/voice-call-asr" dist/voice-call-asr/
+          cp "$PACKAGE/.build/checkouts/FluidAudio/LICENSE" dist/voice-call-asr/FluidAudio-LICENSE
+          cp "$PACKAGE/.build/checkouts/FluidAudio/ThirdPartyLicenses/fastcluster-LICENSE.md" dist/voice-call-asr/
+          tar -czf "$ASSET" -C dist voice-call-asr
+          shasum -a 256 "$ASSET" | tee "$ASSET.sha256"
+      - name: Smoke test
+        run: |
+          set +e
+          output=$(dist/voice-call-asr/voice-call-asr)
+          status=$?
+          set -e
+          echo "$output"
+          test "$status" -eq 2
+          test "$output" = '{"error":"Missing --model"}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voice-call-asr
+          path: ${{ env.ASSET }}
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "$ASSET" "$ASSET.sha256" --title "$GITHUB_REF_NAME" --notes "Parakeet Ultra recognizer for the Voice call plugin, built from voice-call/native/ultra. sha256 $(cut -d' ' -f1 "$ASSET.sha256")"
