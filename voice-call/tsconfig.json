@@ -18,13 +18,15 @@
       "@/*": [
         "./*"
       ]
-    }
+    },
+    "allowImportingTsExtensions": true
   },
   "include": [
     "*.ts",
     "*.tsx",
     "src",
     "components",
-    "lib"
+    "lib",
+    "tests"
   ]
 }

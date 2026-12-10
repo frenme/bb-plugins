@@ -8,6 +8,9 @@ import { synthesize } from "./src/macos-speech";
 import { hasNeuralVoice, prepareNeural, synthesizeNeural } from "./src/neural";
 import { Recognizer } from "./src/recognizer";
 
+const RECOGNIZER_IDLE_MS = 10 * 60_000;
+const IDLE_CHECK_MS = 60_000;
+
 const isJsonObject = (value: string): boolean => {
   try {
     const parsed: unknown = JSON.parse(value);
@@ -119,7 +122,9 @@ export default function register(bb: BbPluginApi) {
 
   bb.background.service("recognizer", {
     async start(signal) {
+      const idleCheck = setInterval(() => recognizer.stopIfIdle(RECOGNIZER_IDLE_MS), IDLE_CHECK_MS);
       await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+      clearInterval(idleCheck);
       recognizer.stop();
     },
   });

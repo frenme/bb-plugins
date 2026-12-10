@@ -1,0 +1,24 @@
+name: voice-call
+
+on:
+  pull_request:
+    paths: ["voice-call/**", ".github/workflows/voice-call.yml"]
+  push:
+    branches: [main]
+    paths: ["voice-call/**", ".github/workflows/voice-call.yml"]
+
+jobs:
+  check:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: voice-call
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: voice-call/package-lock.json
+      - run: npm ci
+      - run: npm run check
