@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRealtime, useRpc, type PluginComposerApi } from "@get-bb/plugin-sdk/app";
 import { Button } from "@/components/ui/button";
-import { NEW_THREAD, getActiveCall, setActiveCall } from "../active-call";
+import { NEW_THREAD, expectThread, leaveNewThread, setActiveCall } from "../active-call";
 import { Call, type CallState } from "../call";
 import { submitText } from "../composer";
-import { CREATED_CHANNEL, DOWNLOAD_CHANNEL, REPLY_CHANNEL, type rpcContract } from "../contract";
+import { DOWNLOAD_CHANNEL, REPLY_CHANNEL } from "../channels";
+import type { rpcContract } from "../contract";
 import { errorMessage } from "../errors";
 import { isLanguage } from "../languages";
 import { AUTO_LANGUAGE } from "../preferences";
@@ -15,7 +16,8 @@ import { useLatest } from "./use-latest";
 import { Waveform } from "./waveform";
 
 const HOLD_KEY = "AltRight";
-const HANDOFF_WINDOW_MS = 20_000;
+// A passing error, such as a timed-out request, gives way to the waveform again.
+const ERROR_SHOWN_MS = 6000;
 
 // A call lives in a thread, or on the new-thread screen until the first phrase creates one.
 export type CallTarget =
@@ -29,32 +31,24 @@ export function CallBar({ target }: { target: CallTarget }) {
   const call = useRef<Call | null>(null);
   const level = useRef(0);
   const targetRef = useLatest(target);
-  const sentAt = useRef(0);
   const threadId = target.kind === "thread" ? target.threadId : NEW_THREAD;
   const [state, setState] = useState<CallState>("listening");
-  const [error, setError] = useState<string | null>(null);
+  const [fatal, setFatal] = useState<string | null>(null);
+  const [passing, setPassing] = useState<string | null>(null);
+  const passingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const showError = useCallback((message: string) => {
+    setPassing(message);
+    clearTimeout(passingTimer.current);
+    passingTimer.current = setTimeout(() => setPassing(null), ERROR_SHOWN_MS);
+  }, []);
+  useEffect(() => () => clearTimeout(passingTimer.current), []);
+  const error = fatal ?? passing;
   const [pending, setPending] = useState(0);
   const [download, setDownload] = useState<{ label: string; percent: number } | null>(null);
   const { mode, language, speak } = settings;
 
-  // The first phrase on the new-thread screen created a thread: carry on there.
-  useRealtime(CREATED_CHANNEL, (payload) => {
-    const current = targetRef.current;
-    const created = payload as { threadId?: string; projectId?: string; isRoot?: boolean };
-    if (current.kind !== "new" || !created.threadId || !created.isRoot) return;
-    if (Date.now() - sentAt.current > HANDOFF_WINDOW_MS) return;
-    if (current.projectId !== null && created.projectId !== current.projectId) return;
-    sentAt.current = 0;
-    setActiveCall(created.threadId);
-  });
-
-  // A call left on the new-thread screen without a thread ends with it.
-  useEffect(
-    () => () => {
-      if (getActiveCall() === NEW_THREAD) setActiveCall(null);
-    },
-    [],
-  );
+  // Without a thread on the way, a call on the new-thread screen ends when the screen closes.
+  useEffect(() => () => leaveNewThread(), []);
 
   useRealtime(REPLY_CHANNEL, (payload) => {
     const reply = payload as { threadId?: string; text?: string };
@@ -75,7 +69,7 @@ export function CallBar({ target }: { target: CallTarget }) {
 
   // Fetch the speech recognition model right away; it is large the first time.
   useEffect(() => {
-    void prepare(rpc.current.call("prepareRecognizer", null), (cause) => setError(errorMessage(cause)));
+    void prepare(rpc.current.call("prepareRecognizer", null), (cause) => setFatal(errorMessage(cause)));
   }, [prepare, rpc]);
 
   // Fetch the neural voice before the first reply: the chosen language, else the interface language.
@@ -98,7 +92,7 @@ export function CallBar({ target }: { target: CallTarget }) {
           await rpc.current.call("send", { threadId: current.threadId, text });
           return;
         }
-        sentAt.current = Date.now();
+        expectThread(current.projectId);
         await submitText(current.composer, text);
       },
       speak: (text, detected, sample) => {
@@ -109,16 +103,16 @@ export function CallBar({ target }: { target: CallTarget }) {
         level.current = value;
       },
       onState: setState,
-      onError: setError,
+      onError: showError,
     });
     call.current = next;
-    setError(null);
-    next.start().catch((cause: unknown) => setError(errorMessage(cause)));
+    setFatal(null);
+    next.start().catch((cause: unknown) => setFatal(errorMessage(cause)));
     return () => {
       next.stop();
       call.current = null;
     };
-  }, [threadId, mode, latest, rpc, targetRef]);
+  }, [threadId, mode, latest, rpc, targetRef, showError]);
 
   const progress = download ? `Downloading the ${download.label}… ${download.percent}%` : "Getting ready…";
   const message = error ?? (pending > 0 ? progress : mode === "hold" && state !== "hearing" ? "Hold Right Option to talk" : null);

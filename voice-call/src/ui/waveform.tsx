@@ -15,18 +15,29 @@ export function Waveform({ level }: { level: { readonly current: number } }) {
     const element = canvas.current;
     const context = element?.getContext("2d");
     if (!element || !context) return;
-    const ratio = window.devicePixelRatio || 1;
-    const width = element.clientWidth;
-    element.width = width * ratio;
-    element.height = BAR_HEIGHT * ratio;
-    context.scale(ratio, ratio);
-    context.fillStyle = getComputedStyle(element).color;
+    let width = 0;
+    let history: number[] = [];
 
-    const history = new Array<number>(Math.floor(width / (BAR_WIDTH + BAR_GAP))).fill(0);
+    // Match the canvas to its box, keeping the newest bars.
+    const fit = () => {
+      const ratio = window.devicePixelRatio || 1;
+      width = element.clientWidth;
+      element.width = width * ratio;
+      element.height = BAR_HEIGHT * ratio;
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      context.fillStyle = getComputedStyle(element).color;
+      const count = Math.floor(width / (BAR_WIDTH + BAR_GAP));
+      const kept = history.slice(Math.max(0, history.length - count));
+      history = [...new Array<number>(count - kept.length).fill(0), ...kept];
+    };
+    fit();
+    const resize = new ResizeObserver(fit);
+    resize.observe(element);
+
     let lastStep = 0;
     let frame = 0;
     const draw = (now: number) => {
-      if (now - lastStep >= STEP_MS) {
+      if (now - lastStep >= STEP_MS && history.length > 0) {
         lastStep = now;
         history.push(Math.min(1, level.current * GAIN) ** CURVE);
         history.shift();
@@ -41,7 +52,10 @@ export function Waveform({ level }: { level: { readonly current: number } }) {
       frame = requestAnimationFrame(draw);
     };
     frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      resize.disconnect();
+    };
   }, [level]);
 
   return <canvas ref={canvas} className="h-7 min-w-0 flex-1 text-foreground/70" />;

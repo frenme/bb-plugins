@@ -78,6 +78,8 @@ export class SherpaRecognizer implements Recognizer {
   private server: ChildProcess | null = null;
   private starting: Promise<number> | null = null;
   private lastUsed = 0;
+  // Bumped by stop(), so a start-up still under way knows it was cancelled.
+  private generation = 0;
 
   private readonly dir: string;
 
@@ -113,15 +115,18 @@ export class SherpaRecognizer implements Recognizer {
   }
 
   stop(): void {
+    this.generation++;
     this.server?.kill();
     this.server = null;
     this.starting = null;
   }
 
   private async launch(onProgress?: Progress): Promise<number> {
+    const generation = this.generation;
     const model = modelArchive(this.dir);
     await Promise.all([installArchive(runtimeArchive(this.dir), onProgress), installArchive(model, onProgress)]);
     const port = await freePort();
+    if (generation !== this.generation) throw new Error("Speech recognition was stopped.");
     const server = spawn(
       runtimeProgram(this.dir, "sherpa-onnx-offline-websocket-server"),
       [
@@ -143,6 +148,7 @@ export class SherpaRecognizer implements Recognizer {
     });
     try {
       await waitUntilListening(port, () => alive);
+      if (generation !== this.generation) throw new Error("Speech recognition was stopped.");
     } catch (error) {
       server.kill();
       throw error;

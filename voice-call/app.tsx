@@ -1,7 +1,8 @@
-import { definePluginApp, useComposer } from "@get-bb/plugin-sdk/app";
+import { definePluginApp, useComposer, useRealtime } from "@get-bb/plugin-sdk/app";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { NEW_THREAD, setActiveCall, useActiveCall } from "./src/active-call";
+import { NEW_THREAD, setActiveCall, threadCreated, useActiveCall } from "./src/active-call";
+import { CREATED_CHANNEL } from "./src/channels";
 import { CallBar } from "./src/ui/call-bar";
 import { WaveIcon } from "./src/ui/icons";
 
@@ -48,7 +49,18 @@ function CallBanner() {
   return null;
 }
 
+// Always mounted, so a call moves into its new thread even while the screens change.
+function ThreadCreatedListener() {
+  useRealtime(CREATED_CHANNEL, (payload) => {
+    const created = payload as { threadId?: unknown; projectId?: unknown; isRoot?: unknown };
+    if (typeof created.threadId !== "string" || typeof created.projectId !== "string") return;
+    threadCreated({ threadId: created.threadId, projectId: created.projectId, isRoot: created.isRoot === true });
+  });
+  return null;
+}
+
 export default definePluginApp((app) => {
+  app.slots.experimental_appOverlay({ id: "thread-created", component: ThreadCreatedListener });
   app.composer.customize({
     id: "voice-call",
     scopes: ["thread", "new-thread"],
