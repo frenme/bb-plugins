@@ -110,6 +110,27 @@
         }
       },
       "overview": "Press the wave button by the microphone and talk. Your speech is recognized on this Mac with Parakeet Ultra on the Neural Engine in 25 languages, sent to the thread, and the agent's reply is read back with a macOS or neural voice. Nothing leaves the machine.\n\nTwo modes: send when you pause, or hold Right Option. Talk over a reply to interrupt it. The first call downloads about 630 MB of speech models."
+    },
+    {
+      "id": "editor-plus",
+      "displayName": "Editor Plus",
+      "description": "File Editor with Cmd+D, Cmd+L and an inline git blame on the current line.",
+      "icon": "Code",
+      "tags": ["editor", "monaco", "git", "blame", "shortcut"],
+      "author": {
+        "name": "Egor",
+        "github": "frenme",
+        "url": "https://github.com/frenme"
+      },
+      "category": "editing",
+      "source": {
+        "git": {
+          "url": "https://github.com/frenme/bb-plugins.git",
+          "ref": "main",
+          "subdir": "editor-plus"
+        }
+      },
+      "overview": "A copy of bb's File Editor (Monaco). Cmd+D duplicates the line, Cmd+L adds the selection to the chat, and the cursor line shows its last git author, date and commit. Markdown and HTML open in the editor too."
     }
   ]
 }
