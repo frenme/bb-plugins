@@ -1,0 +1,47 @@
+{
+  "name": "bb-plugin-editor-plus",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "File Editor with line shortcuts and an inline git blame.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/frenme/bb-plugins.git",
+    "directory": "editor-plus"
+  },
+  "engines": {
+    "bb": ">=0.51.0",
+    "bbPluginSdk": ">=0.6.177",
+    "node": ">=22.18"
+  },
+  "bb": {
+    "name": "Editor Plus",
+    "description": "Edit files with Monaco: Cmd+D duplicates a line, Cmd+X cuts it, and the current line shows its last git author.",
+    "branding": {
+      "icon": "Code"
+    },
+    "server": "./server.ts",
+    "app": "./app.tsx"
+  },
+  "scripts": {
+    "build:monaco": "node scripts/stage-assets.mjs",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "monaco-editor": "^0.58.0",
+    "zod": "^4.6.7",
+    "esbuild": "^0.28.2"
+  },
+  "devDependencies": {
+    "@get-bb/plugin-sdk": "0.6.216",
+    "@types/node": "^22.20.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "clsx": "^2.1.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sonner": "^1.7.4",
+    "tailwind-merge": "^3.7.0",
+    "typescript": "^7.0.2"
+  }
+}
