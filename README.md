@@ -19,6 +19,10 @@ Fork adds a Fork button on assistant replies, and a Fork action in the thread me
 
 Voice call adds a Call button to the thread header. It recognizes your speech with Parakeet Ultra and reads replies with a macOS voice, all on this Mac.
 
+## Themes
+
+`themes/vscode` is a bb theme with the code colors of VS Code Default Dark and Light Modern. Copy the folder to `~/.bb/theme/vscode`, then run `bb theme set vscode`.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
